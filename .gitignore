@@ -19,3 +19,5 @@ venv/
 
 # OSMnx download cache
 cache/
+# log of the --all run
+geo/run_all.log
