@@ -1,8 +1,9 @@
 """Streamlit UI: query input, map, ranked list, explanation, tool trace, and per-run latency/tokens/cost.
 
-Current state (step 3): query input, one model call without tools, answer and run metrics.
+Current state: query input, tool-calling agent, answer, ranked table, tool trace and run metrics. Map comes later.
 """
 
+import pandas as pd
 import streamlit as st
 
 import config
@@ -10,8 +11,31 @@ from agent import RunResult, run_agent
 
 # TODO: def render_profile(profile: dict) -> None          -- assumptions shown and editable
 # TODO: def render_map(scored_areas: dict) -> None          -- folium map via streamlit-folium
-# TODO: def render_ranking(scored_areas: dict) -> None
-# TODO: def render_trace(trace: list[dict]) -> None         -- tool, arguments, result summary
+
+
+def render_ranking(trace: list[dict]) -> None:
+    """Top areas from the last successful score_areas call (the model's text is not the source of the numbers)."""
+    scored = [t["result"] for t in trace if t["tool"] == "score_areas" and t["ok"]]
+    if not scored or not scored[-1].get("top"):
+        return
+    rows = [
+        {"rank": i, "hexagon": a["h3"], "district": a["district"], "score": a["score"], **a["values"]}
+        for i, a in enumerate(scored[-1]["top"], start=1)
+    ]
+    st.subheader("Top areas (from score_areas)")
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    st.caption("Weights used: " + ", ".join(f"{k} {v}" for k, v in scored[-1]["weights_used"].items()))
+
+
+def render_trace(trace: list[dict]) -> None:
+    """Every tool call with its arguments and result, so each claim can be checked."""
+    with st.expander(f"Tool trace ({len(trace)} calls)", expanded=False):
+        if not trace:
+            st.write("No tools were called.")
+        for t in trace:
+            icon = "✅" if t["ok"] else "⚠️"
+            st.markdown(f"**{icon} Step {t['step']}: `{t['tool']}`** · {t['duration_s']} s")
+            st.json({"arguments": t["arguments"], "result": t["result"]}, expanded=False)
 
 
 def render_config_status() -> bool:
@@ -25,12 +49,15 @@ def render_config_status() -> bool:
 
 def render_metrics(result: RunResult) -> None:
     """Latency, tokens and cost for one run."""
-    cols = st.columns(4)
+    cols = st.columns(5)
     cols[0].metric("Latency", f"{result.latency_s:.1f} s")
-    cols[1].metric("Input tokens", f"{result.prompt_tokens:,}")
-    cols[2].metric("Output tokens", f"{result.completion_tokens:,}")
-    cols[3].metric("Cost", "n/a" if result.cost_usd is None else f"${result.cost_usd:.4f}")
+    cols[1].metric("Model calls", result.model_calls)
+    cols[2].metric("Input tokens", f"{result.prompt_tokens:,}")
+    cols[3].metric("Output tokens", f"{result.completion_tokens:,}")
+    cols[4].metric("Cost", "n/a" if result.cost_usd is None else f"${result.cost_usd:.4f}")
     notes = [f"Model: `{result.model_id}`"]
+    if result.stopped_early:
+        notes.append("stopped at the iteration limit")
     if result.cached_tokens:
         notes.append(f"{result.cached_tokens:,} input tokens from cache")
     if result.cost_usd is None:
@@ -49,7 +76,7 @@ def main() -> None:
         placeholder="Last-mile warehouse, 800 m², customers in Berlin, good access to the A10",
     )
     if st.button("Run", type="primary", disabled=not ready or not query.strip()):
-        with st.spinner("Asking Nemotron…"):
+        with st.spinner("Nemotron is planning and calling tools…"):
             try:
                 st.session_state["result"] = run_agent(query.strip())
             except Exception as exc:  # show the error instead of crashing the page
@@ -59,9 +86,9 @@ def main() -> None:
     result: RunResult | None = st.session_state.get("result")
     if result:
         st.markdown(result.answer)
+        render_ranking(result.trace)
         render_metrics(result)
-
-    st.info("Early version: no data or tools are connected yet, so there is no map or ranking.")
+        render_trace(result.trace)
 
 
 if __name__ == "__main__":

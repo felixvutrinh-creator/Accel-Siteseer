@@ -3,10 +3,9 @@
 Standard tool calling: if the reply has tool_calls, run each via tools.run_tool, append the assistant message
 and one role="tool" message per call (matching tool_call_id), then call the model again. Stop when no tool
 calls remain or after config.MAX_ITERATIONS. Logs latency and token usage per run and computes cost.
-
-Current state (step 3): a single model call without tools, to prove query -> Nemotron -> UI works.
 """
 
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -14,6 +13,7 @@ from dataclasses import dataclass, field
 from openai import OpenAI
 
 import config
+import tools
 
 
 @dataclass
@@ -25,8 +25,10 @@ class RunResult:
     completion_tokens: int
     cost_usd: float | None  # None until the model has an entry in config.PRICES_PER_M_TOKENS
     cached_tokens: int = 0  # part of prompt_tokens served from the provider's prompt cache
-    profile: dict = field(default_factory=dict)  # filled once the agent extracts a profile
-    trace: list[dict] = field(default_factory=list)  # one entry per tool call, once tools exist
+    model_calls: int = 0
+    stopped_early: bool = False  # True if MAX_ITERATIONS was hit before a final answer
+    trace: list[dict] = field(default_factory=list)  # one entry per tool call
+    profile: dict = field(default_factory=dict)  # filled once the agent extracts a structured profile
 
 
 def get_client() -> OpenAI:
@@ -43,29 +45,78 @@ def load_system_prompt(version: str = "system_prompt") -> str:
     return re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL).strip()
 
 
+def _parse_args(arguments_json: str) -> dict | str:
+    """Tool arguments as a dict for the trace, or the raw string if the model sent invalid JSON."""
+    try:
+        return json.loads(arguments_json or "{}")
+    except json.JSONDecodeError:
+        return arguments_json
+
+
 def run_agent(user_query: str, model_id: str | None = None) -> RunResult:
-    """Send one request to the model and return the answer with latency, tokens and cost. No tools yet."""
+    """Run the tool-calling loop for one request and return the answer, tool trace and run metrics."""
     model_id = model_id or config.get_model_id()
-    messages = [
+    client = get_client()
+    messages: list[dict] = [
         {"role": "system", "content": load_system_prompt()},
         {"role": "user", "content": user_query},
     ]
+    trace: list[dict] = []
+    prompt_tokens = completion_tokens = cached_tokens = model_calls = 0
+    answer, stopped_early = "", True
 
     start = time.perf_counter()
-    response = get_client().chat.completions.create(model=model_id, messages=messages)
-    latency_s = time.perf_counter() - start
+    for _ in range(config.MAX_ITERATIONS):
+        response = client.chat.completions.create(
+            model=model_id, messages=messages, tools=tools.TOOL_SCHEMAS, tool_choice="auto"
+        )
+        model_calls += 1
+        if response.usage:
+            prompt_tokens += response.usage.prompt_tokens
+            completion_tokens += response.usage.completion_tokens
+            details = getattr(response.usage, "prompt_tokens_details", None)
+            cached_tokens += (getattr(details, "cached_tokens", None) or 0) if details else 0
 
-    usage = response.usage
-    prompt_tokens = usage.prompt_tokens if usage else 0
-    completion_tokens = usage.completion_tokens if usage else 0
-    details = getattr(usage, "prompt_tokens_details", None)
-    cached_tokens = (getattr(details, "cached_tokens", None) or 0) if details else 0
+        msg = response.choices[0].message
+        if not msg.tool_calls:  # final answer
+            answer, stopped_early = msg.content or "", False
+            break
+
+        # Keep the assistant turn (with its tool calls) in the history, then one tool message per call.
+        messages.append({
+            "role": "assistant",
+            "content": msg.content or "",
+            "tool_calls": [tc.model_dump() for tc in msg.tool_calls],
+        })
+        for tc in msg.tool_calls:
+            t0 = time.perf_counter()
+            result = tools.run_tool(tc.function.name, tc.function.arguments)
+            trace.append({
+                "step": model_calls,
+                "tool": tc.function.name,
+                "arguments": _parse_args(tc.function.arguments),
+                "result": result,
+                "ok": "error" not in result,
+                "duration_s": round(time.perf_counter() - t0, 3),
+            })
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tc.id,
+                "content": json.dumps(result, ensure_ascii=False),
+            })
+
+    if stopped_early:
+        answer = f"Stopped after {config.MAX_ITERATIONS} model calls without a final answer. See the tool trace."
+
     return RunResult(
-        answer=response.choices[0].message.content or "",
+        answer=answer,
         model_id=model_id,
-        latency_s=latency_s,
+        latency_s=time.perf_counter() - start,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
         cached_tokens=cached_tokens,
         cost_usd=config.compute_cost(model_id, prompt_tokens, completion_tokens, cached_tokens),
+        model_calls=model_calls,
+        stopped_early=stopped_early,
+        trace=trace,
     )
