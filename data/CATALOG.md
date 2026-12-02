@@ -84,3 +84,9 @@ predominant use of the zone, not the legally binding zoning (Bebauungsplan).
 
 Age data coverage: per hexagon 51 % (33 % of hexagons have no residents, 9 % fewer than 50, the rest are suppressed
 100 m cells), within 600 m 99 % of populated hexagons. Prefer the `_600m` age shares.
+
+### Location factor catalog: `src/config.py`
+All 36 classic location factors (22 hard, 14 soft) with status `abgedeckt` (8), `teilweise` (12), `berlinweit` (8,
+same everywhere in Berlin, not scored) or `luecke` (8, no open data), the features that measure them and a note.
+`tools.score_areas` returns `location_factors` for every run: which factors the chosen criteria cover, which are
+Berlin-wide and which are data gaps. New features from `pois.csv`: `kitas_600m`, `gesundheit_600m`, `hochschulen_600m`.

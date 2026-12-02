@@ -508,11 +508,40 @@ def process(bezirk: str) -> None:
     save(hexes, bezirk)
 
 
+# Features from the generic POI tables (geo/pois.py). Only amenity=* is used: healthcare=* mostly tags the same
+# practice again and would double count.
+POI_FEATURES = {
+    "kitas_600m": ["amenity=kindergarten", "amenity=childcare"],
+    "gesundheit_600m": ["amenity=doctors", "amenity=dentist", "amenity=pharmacy", "amenity=clinic", "amenity=hospital"],
+    "hochschulen_600m": ["amenity=university", "amenity=college"],
+}
+
+
+@lru_cache(maxsize=1)
+def poi_counts() -> pd.DataFrame:
+    """Per H3 cell and POI_FEATURES group: number of objects, from all districts' pois.csv."""
+    files = sorted(OUT_DIR.glob("*/pois.csv"))
+    require(OUT_DIR / "poi_kategorien.csv", "Run python geo/pois.py --all first")
+    allp = pd.concat(pd.read_csv(f) for f in files)
+    out = pd.DataFrame(index=pd.Index(allp["h3"].unique(), name="h3"))
+    for feat, cats in POI_FEATURES.items():
+        out[feat] = allp[allp["kategorie"].isin(cats)].groupby("h3")["anzahl"].sum()
+    return out.fillna(0)
+
+
+def poi_features(hexes: gpd.GeoDataFrame) -> None:
+    """Kitas, health care and universities within ~600 m (social infrastructure, research nearby)."""
+    counts = poi_counts()
+    for feat in POI_FEATURES:
+        hexes[feat] = disk_sum(counts[feat], hexes["h3"], RADIUS_K)
+
+
 def add_extra_features(hexes: gpd.GeoDataFrame) -> None:
     """Features that need no new OSM download (city-wide counts, catchment, age, land value) plus placeholder scores."""
     count_features(hexes)
     hall_features(hexes)
     oepnv_features(hexes)
+    poi_features(hexes)
     umkreis_features(hexes)
     alter_features(hexes)
     bodenrichtwert_feature(hexes)

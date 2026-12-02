@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw  # Pillow ships with Streamlit, no extra depend
 from pydantic import BaseModel, Field, ValidationError
 
 import config
+from src.standortfaktoren import check_catalog, factor_summary
 
 # --- Feature catalog: the only columns the model may use. Meaning and units follow geo/standorte.py. ---
 # Left out: oepnv_haltestellen (OSM stop count) duplicates the more reliable vbb_haltestellen.
@@ -70,9 +71,14 @@ FEATURES: dict[str, str] = {
     "anteil_unter18_600m": "Share of residents under 18 within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
     "anteil_18_29_600m": "Share of residents aged 18-29 within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
     "anteil_ab65_600m": "Share of residents aged 65+ within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
+    # Social infrastructure and research nearby (OSM amenity=*, counted from geo/output/*/pois.csv)
+    "kitas_600m": "Kindergartens and childcare within ~600 m (OSM), count; family-friendly area, demand for family services",
+    "gesundheit_600m": "Doctors, dentists, pharmacies, clinics and hospitals within ~600 m (OSM), count; medical supply, also a health-sector cluster",
+    "hochschulen_600m": "University and college buildings within ~600 m (OSM), count; research nearby, students",
     "groesste_halle_600m_m2": "Footprint of the largest warehouse/industrial building within ~600 m (OSM), m2; shows where halls of the requested size exist at all",
 }
-FeatureName = Literal[tuple(FEATURES)]  # the model can only name features from the catalog
+FeatureName = Literal[tuple(FEATURES)]
+assert not check_catalog(set(FEATURES)), f"src/config.py names unknown features: {check_catalog(set(FEATURES))}"  # the model can only name features from the catalog
 
 # What the data cannot answer yet; repeated in tool results so the model reports it.
 DATA_GAPS = [
@@ -205,6 +211,7 @@ def score_areas(args: ScoreAreasArgs) -> dict:
         "weights_used": {c.feature: round(c.weight / total_weight, 3) for c in args.criteria},
         "method": "min-max normalisation across all candidates; score = sum(weight * normalised value) * 100",
         "missing_values_filled_with_median": filled,
+        "location_factors": factor_summary([c.feature for c in args.criteria]),
         "top": [
             {
                 "h3": row["h3"],
