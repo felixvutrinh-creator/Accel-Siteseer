@@ -18,22 +18,30 @@ from pydantic import BaseModel, Field, ValidationError
 import config
 
 # --- Feature catalog: the only columns the model may use. Meaning and units follow geo/standorte.py. ---
-# Döner-specific columns in the data (konkurrenz_imbiss, nachtleben, ...) are left out: scope is logistics only.
+# Left out: oepnv_haltestellen (OSM stop count) duplicates the more reliable vbb_haltestellen.
 FEATURES: dict[str, str] = {
+    # Location and land use
     "gewerbe_anteil": "Share of the hexagon covered by industrial/commercial land use (OSM), 0-1",
     "wohn_anteil": "Share of the hexagon covered by residential land use (OSM), 0-1; proxy for noise conflicts",
     "autobahn_km": "Straight-line distance from hexagon centre to nearest Autobahn junction (OSM), km",
     "lagerhallen": "Number of existing warehouse/industrial buildings in the hexagon (OSM), count",
+    # People and footfall
     "einwohner": "Residents in the hexagon (Zensus 2022), persons; proxy for local customer density",
-    "vbb_haltestellen": "Distinct public transport stops in the hexagon (VBB timetable), count; staff access",
+    "vbb_haltestellen": "Distinct public transport stops in the hexagon (VBB timetable), count; footfall and staff access",
+    "schulen_unis": "Schools, universities and colleges in the hexagon (OSM), count; students as customers",
+    "buero_arbeitsplaetze": "Offices in the hexagon (OSM), count; proxy for daytime workers",
+    "einzelhandel": "Shops in the hexagon (OSM), count; proxy for shopping footfall",
+    "nachtleben": "Nightclubs, bars and pubs in the hexagon (OSM), count; evening and night footfall",
+    # Competition and neighbours
+    "konkurrenz_imbiss": "Fast-food outlets in the hexagon (OSM), count; direct competitors for snack/takeaway food",
+    "restaurants": "Restaurants, cafés, bars and pubs in the hexagon (OSM), count; food competition or a food cluster",
 }
-FeatureName = Literal[
-    "gewerbe_anteil", "wohn_anteil", "autobahn_km", "lagerhallen", "einwohner", "vbb_haltestellen"
-]
+FeatureName = Literal[tuple(FEATURES)]  # the model can only name features from the catalog
 
 # What the data cannot answer yet; repeated in tool results so the model reports it.
 DATA_GAPS = [
     "No rent data: rent is not part of the score.",
+    "OSM counts (shops, offices, fast food, ...) can be incomplete; they are proxies, not measured footfall.",
     "No travel-time data: autobahn_km is straight-line distance, not driving time.",
     "Hexagons are not available plots; check real availability with a broker.",
 ]

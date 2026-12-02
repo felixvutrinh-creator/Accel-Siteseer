@@ -68,12 +68,12 @@ def render_metrics(result: RunResult) -> None:
 def main() -> None:
     st.set_page_config(page_title="siteseer", page_icon="🗺️", layout="wide")
     st.title("siteseer")
-    st.caption("AI site selection for warehouse and logistics sites in Berlin")
+    st.caption("Find the right location in Berlin for your business, from a döner shop to a warehouse")
 
     ready = render_config_status()
     query = st.text_area(
         "Describe what you need",
-        placeholder="Last-mile warehouse, 800 m², customers in Berlin, good access to the A10",
+        placeholder="I want to open a döner shop near students and nightlife, with few competitors nearby",
     )
     if st.button("Run", type="primary", disabled=not ready or not query.strip()):
         with st.spinner("Nemotron is planning and calling tools…"):
