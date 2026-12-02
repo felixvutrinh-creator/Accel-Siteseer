@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # so `import ag
 
 import agent  # noqa: E402
 import config  # noqa: E402
+import tools  # noqa: E402
 
 EVAL_DIR = Path(__file__).parent
 TESTSET_PATH = EVAL_DIR / "testset.json"
@@ -102,6 +103,7 @@ def evaluate_case(case: dict, model_id: str) -> dict:
         "weight_agreement": round(weight_agreement(exp_w, act_w), 3) if chosen else 0.0,
         "latency_s": round(result.latency_s, 2),
         "model_calls": result.model_calls,
+        "photos": len(result.images),
         "prompt_tokens": result.prompt_tokens,
         "completion_tokens": result.completion_tokens,
         "cached_tokens": result.cached_tokens,
@@ -127,6 +129,8 @@ def results_to_markdown(df: pd.DataFrame) -> str:
     g = df.groupby(["run_id", "model", "prompt_version"], sort=False)
     summary = pd.DataFrame({
         "cases": g["case_id"].count(),
+        "hexagons": g["data_hexagons"].first(),
+        "photos / case": g["photos"].mean().round(1),
         "answered": g["answered"].mean().map("{:.0%}".format),
         "valid tool calls": g["valid_call_share"].mean().map("{:.0%}".format),
         "criteria overlap": g["criteria_jaccard"].mean().round(2),
@@ -158,12 +162,17 @@ def main() -> None:
     cases = [c for c in load_testset() if not args.cases or c["id"] in args.cases]
     run_id = datetime.now().strftime("%Y-%m-%d %H:%M")
     version = prompt_version()
-    print(f"Run {run_id} · model {model_id} · prompt {version} · {len(cases)} cases")
+    try:
+        data_hexagons = len(tools.load_features())
+    except tools.DataUnavailable:
+        data_hexagons = 0
+    print(f"Run {run_id} · model {model_id} · prompt {version} · {len(cases)} cases · {data_hexagons} hexagons")
 
     rows = []
     for case in cases:
         t0 = time.perf_counter()
-        row = {"run_id": run_id, "prompt_version": version, **evaluate_case(case, model_id)}
+        row = {"run_id": run_id, "prompt_version": version, "data_hexagons": data_hexagons,
+               **evaluate_case(case, model_id)}
         rows.append(row)
         status = "ERROR " + row["error"] if row.get("error") else (
             f"jaccard {row['criteria_jaccard']} · weights {row['weight_agreement']} · valid {row['valid_call_share']}")
