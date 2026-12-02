@@ -62,3 +62,19 @@ Notes for scoring:
   hexagons squash all others to ~0; rank or log normalisation works better for this column.
 - Age shares are missing (NaN) in ~15 % of populated hexagons; treat NaN as "no data", not as 0.
 - Suggested DATA_GAPS line: "Population and age data are from Zensus 2022 (as of 15 May 2022); new-build areas since then are underestimated."
+
+### More columns (2 Dec 2026, afternoon)
+All count features are now computed city-wide (objects near district borders counted once, in the right hexagon)
+and have a `*_600m` variant (hexagon + 2 H3 rings). `restaurants` = restaurants and cafés only.
+
+| Column | Meaning | Unit | Source, as of |
+|---|---|---|---|
+| `<count>_600m` | same count within ~600 m | count | OSM live / VBB 2026-12-01 |
+| `gewerbe_amtlich_anteil` | share of hexagon in land-value zones with predominant use commercial/industrial | 0-1 | Bodenrichtwerte 2026-01-01 |
+| `kern_misch_anteil` | share in core (M1) or mixed-use (M2) zones | 0-1 | Bodenrichtwerte 2026-01-01 |
+| `lagerflaeche_m2`, `lagerflaeche_600m_m2` | footprint of OSM buildings tagged warehouse/industrial | m2 | OSM live |
+| `groesste_halle_600m_m2` | largest such building within ~600 m | m2 | OSM live |
+
+Known gaps: many industrial buildings in OSM are tagged only `building=yes` and are missed; footprints are
+ground area, not usable floor space; existing buildings say nothing about vacancy. The land-value zone use is the
+predominant use of the zone, not the legally binding zoning (Bebauungsplan).

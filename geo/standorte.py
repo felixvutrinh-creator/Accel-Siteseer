@@ -179,10 +179,13 @@ def save_osm_points(bezirk: str, pois: gpd.GeoDataFrame) -> None:
                         "h3": [h3.latlng_to_cell(p.y, p.x, H3_RES) for p in centroids]})
     for name, tags in COUNT_TAGS.items():
         pts[name] = matches(pois, tags).to_numpy()
+    # building footprint (0 for points/lines), used for warehouse floor area
+    pts["flaeche_m2"] = pois.geometry.to_crs(METRIC_CRS).area.round(0).to_numpy()
     pts = pts[pts[list(COUNT_TAGS)].any(axis=1)]
     OSM_POINTS_DIR.mkdir(parents=True, exist_ok=True)
     pts.to_csv(OSM_POINTS_DIR / f"{slugify(bezirk)}_punkte.csv", index=False)
     citywide_counts.cache_clear()
+    warehouse_halls.cache_clear()
 
 
 def osm_points_from_cache(bezirk: str) -> None:
@@ -213,6 +216,24 @@ def citywide_counts() -> pd.DataFrame:
         print(f"  !! only {len(files)}/{len(BEZIRKE)} districts have OSM points; border counts may be low")
     pts = pd.concat(pd.read_csv(f) for f in files).drop_duplicates("osm_id")
     return pts.groupby("h3")[list(COUNT_TAGS)].sum()
+
+
+@lru_cache(maxsize=1)
+def warehouse_halls() -> pd.DataFrame:
+    """Per H3 cell: total and largest footprint of OSM buildings tagged warehouse/industrial (m2)."""
+    pts = pd.concat(pd.read_csv(f) for f in sorted(OSM_POINTS_DIR.glob("*_punkte.csv"))).drop_duplicates("osm_id")
+    halls = pts[pts["lagerhallen"] & (pts["flaeche_m2"] > 0)]
+    return halls.groupby("h3")["flaeche_m2"].agg(["sum", "max"])
+
+
+def hall_features(hexes: gpd.GeoDataFrame) -> None:
+    """Existing warehouse/industrial floor space: a proxy for where large halls stand (NOT available space)."""
+    halls = warehouse_halls()
+    hexes["lagerflaeche_m2"] = hexes["h3"].map(halls["sum"]).fillna(0).astype(int)
+    hexes["lagerflaeche_600m_m2"] = disk_sum(halls["sum"], hexes["h3"], RADIUS_K)
+    hexes["groesste_halle_600m_m2"] = [
+        int(max((halls["max"].get(c, 0) for c in h3.grid_disk(h, RADIUS_K)), default=0)) for h in hexes["h3"]]
+    print(f"  halls: {(hexes['groesste_halle_600m_m2'] >= 2000).sum()} hexagons with a hall >= 2000 m2 within 600 m")
 
 
 def disk_sum(series: pd.Series, cells: pd.Series, k: int) -> list[int]:
@@ -359,6 +380,14 @@ def bodenrichtwert_feature(hexes: gpd.GeoDataFrame) -> None:
     hexes["bodenrichtwert"] = hexes["h3"].map((g["wv"] / g["w"]).round(0))
     print(f"  bodenrichtwert: median {hexes['bodenrichtwert'].median():,.0f} EUR/m2")
 
+    # Official predominant use of each land value zone (Gutachterausschuss), as share of the hexagon area.
+    # "Gewerb" matches G - Gewerbe, Gewerbliche Baufläche, Gp - Gewerbe produzierend (not GB - Gemeinbedarf).
+    hex_area = hex_m.set_index("h3").area
+    for col, pattern in [("gewerbe_amtlich_anteil", "Gewerb"), ("kern_misch_anteil", r"^M[12] ")]:
+        covered = inter[inter["nutzung"].str.contains(pattern, regex=True, na=False)].groupby("h3")["w"].sum()
+        hexes[col] = (hexes["h3"].map(covered).fillna(0) / hexes["h3"].map(hex_area)).clip(0, 1).round(3)
+    print(f"  gewerbe_amtlich_anteil: {(hexes['gewerbe_amtlich_anteil'] > 0.5).sum()} hexagons > 50 %")
+
 
 @lru_cache(maxsize=1)
 def zensus_berlin() -> pd.DataFrame:
@@ -424,6 +453,7 @@ def process(bezirk: str) -> None:
 def add_extra_features(hexes: gpd.GeoDataFrame) -> None:
     """Features that need no new OSM download (city-wide counts, catchment, age, land value) plus placeholder scores."""
     count_features(hexes)
+    hall_features(hexes)
     umkreis_features(hexes)
     alter_features(hexes)
     bodenrichtwert_feature(hexes)

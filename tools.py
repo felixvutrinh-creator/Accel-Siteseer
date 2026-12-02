@@ -51,6 +51,12 @@ FEATURES: dict[str, str] = {
     "anteil_18_29": "Share of residents aged 18-29 (Zensus 2022, as of 15 May 2022), 0-1; students and young adults",
     "anteil_ab65": "Share of residents aged 65+ (Zensus 2022, as of 15 May 2022), 0-1; seniors",
     "bodenrichtwert": "Land value, EUR/m2 (Bodenrichtwerte Berlin, as of 1 Jan 2026); proxy for the cost level of the area, NOT a rent",
+    "gewerbe_amtlich_anteil": "Share of the hexagon in land-value zones whose official predominant use is commercial/industrial (Gutachterausschuss Berlin, 1 Jan 2026), 0-1; more reliable than gewerbe_anteil (OSM) for where businesses with noise or trucks fit",
+    "kern_misch_anteil": "Share of the hexagon in core/mixed-use zones (M1 Kerngebiet, M2 Mischgebiet; Gutachterausschuss Berlin, 1 Jan 2026), 0-1; where shops, food and services typically sit next to housing",
+    # Building size (OSM footprints of buildings tagged warehouse/industrial; not all halls are tagged, and these are existing buildings, NOT available space)
+    "lagerflaeche_m2": "Total footprint of warehouse/industrial buildings in the hexagon (OSM), m2",
+    "lagerflaeche_600m_m2": "Total footprint of warehouse/industrial buildings within ~600 m (OSM), m2; size of the logistics/industrial cluster",
+    "groesste_halle_600m_m2": "Footprint of the largest warehouse/industrial building within ~600 m (OSM), m2; shows where halls of the requested size exist at all",
 }
 FeatureName = Literal[tuple(FEATURES)]  # the model can only name features from the catalog
 
@@ -59,7 +65,7 @@ DATA_GAPS = [
     "No rent data: rent is not part of the score.",
     "OSM counts (shops, offices, fast food, ...) can be incomplete; they are proxies, not measured footfall.",
     "No travel-time data: autobahn_km is straight-line distance, not driving time.",
-    "Hexagons are not available plots; check real availability with a broker.",
+    "Hexagons are not available plots; check real availability with a broker. Hall sizes describe existing buildings, not free space.",
     "Population and age data are from Zensus 2022 (as of 15 May 2022); areas built since then are underestimated.",
     "Missing values (e.g. age data suppressed for privacy, no land value on water/railway land) are filled with the candidates' median.",
 ]
