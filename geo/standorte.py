@@ -152,6 +152,17 @@ def matches(pois: gpd.GeoDataFrame, tags: dict) -> pd.Series:
     return mask
 
 
+def osm_features(district: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """All OSM objects for the district in one query.
+
+    Queries the district's bounding box (a detailed boundary polygon makes the request too large for
+    Overpass: HTTP 413 for big districts like Spandau) and then keeps only objects touching the district.
+    """
+    poly = district.geometry.union_all()
+    pois = ox.features_from_bbox(tuple(poly.bounds), merged_tags())
+    return pois[pois.intersects(poly)]
+
+
 def count_features(hexes: gpd.GeoDataFrame, pois: gpd.GeoDataFrame) -> None:
     """Number of matching OSM objects per hexagon (polygons counted at their centroid)."""
     centroids = pois.geometry.to_crs(METRIC_CRS).centroid.to_crs("EPSG:4326")
@@ -275,7 +286,7 @@ def process(bezirk: str) -> None:
     district = get_district(bezirk)
     hexes = build_hexagons(district)
     print(f"  {len(hexes)} hexagons (res {H3_RES}); downloading OSM features ...", flush=True)
-    pois = ox.features_from_polygon(district.geometry.union_all(), merged_tags())
+    pois = osm_features(district)
     print(f"  {len(pois)} OSM objects", flush=True)
 
     count_features(hexes, pois)
@@ -306,11 +317,14 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("bezirk", nargs="?", default="Friedrichshain-Kreuzberg")
     parser.add_argument("--all", action="store_true", help="process all 12 districts")
+    parser.add_argument("--missing", action="store_true", help="with --all: skip districts already generated")
     args = parser.parse_args()
 
     ox.settings.use_cache = True  # cache OSM responses in ./cache
     ox.settings.requests_timeout = 600
     for b in BEZIRKE if args.all else [args.bezirk]:
+        if args.missing and (OUT_DIR / slugify(b) / "hexagone.geojson").exists():
+            continue
         try:
             process(b)
         except Exception as e:  # keep going so one failing district doesn't stop --all
