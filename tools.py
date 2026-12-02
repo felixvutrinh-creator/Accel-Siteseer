@@ -162,6 +162,32 @@ class Exclusion(BaseModel):
     reason: str = Field(min_length=3, max_length=400, description="Short reason based on what the photo showed.")
 
 
+PROFILE_FIELDS = {
+    "business_type": "Business type",
+    "space_needed": "Space needed",
+    "budget": "Budget or rent ceiling",
+    "target_customers": "Target customers and where they are",
+    "competition": "Competitors to avoid or clusters to join",
+    "transport": "Supplier and transport needs",
+    "must_haves": "Must-haves",
+    "exclusions": "Exclusions",
+}
+ProfileFieldName = Literal[tuple(PROFILE_FIELDS)]
+
+
+class ProfileItem(BaseModel):
+    field: ProfileFieldName
+    value: str = Field(max_length=300, description="Short value in plain words, e.g. '400 m2' or 'students, nightlife'.")
+    assumed: bool = Field(description="true if the user did not state this and you filled it in as an assumption.")
+
+
+class RecordProfileArgs(BaseModel):
+    """Record the customer profile you derived from the request, one item per field, before any other tool.
+    Mark every value the user did not state as assumed=true. The user sees this profile and can edit it."""
+
+    items: list[ProfileItem] = Field(min_length=1)
+
+
 class InspectImageryArgs(BaseModel):
     """Attach the 2024 aerial photo of one hexagon (outlined in red, about 600 m x 600 m, north up) so you can look
     at it yourself. Use it after score_areas on the top candidates to check the ranking against reality: building
@@ -172,6 +198,13 @@ class InspectImageryArgs(BaseModel):
 
 
 # --- Tool functions ---
+
+
+def record_profile(args: RecordProfileArgs) -> dict:
+    """Deterministic echo: the profile is stored in the trace, where the app reads it for the editable form."""
+    missing = [f for f in PROFILE_FIELDS if f not in {i.field for i in args.items}]
+    return {"recorded": len(args.items), "missing_fields": missing,
+            "note": "Profile recorded. Continue with get_area_candidates."}
 
 
 def _select(df: pd.DataFrame, districts: list[str] | None, filters: list[Filter]) -> pd.DataFrame:
@@ -345,6 +378,7 @@ def inspect_site_imagery(args: InspectImageryArgs) -> dict:
 # --- Registry, schemas and dispatcher ---
 
 TOOLS = {
+    "record_profile": (RecordProfileArgs, record_profile),
     "get_area_candidates": (AreaCandidatesArgs, get_area_candidates),
     "score_areas": (ScoreAreasArgs, score_areas),
     "inspect_site_imagery": (InspectImageryArgs, inspect_site_imagery),

@@ -6,6 +6,7 @@ and the tool trace with run metrics. Theme: .streamlit/config.toml.
 """
 
 import dataclasses
+import json
 
 import folium
 import pandas as pd
@@ -29,6 +30,12 @@ REMOVED_COLOR = "#ff6b5e"
 # Darkens the OpenStreetMap tiles inside the map (same data and attribution, no extra tile provider).
 DARK_TILES_CSS = ("<style>.leaflet-tile-pane{filter:invert(100%) hue-rotate(180deg) brightness(92%) contrast(88%) "
                   "saturate(60%);} .leaflet-container{background:#0e131a;}</style>")
+
+
+def last_call_args(trace: list[dict], tool: str) -> dict | None:
+    """Arguments of the last successful call of a tool (e.g. the profile or the scoring parameters)."""
+    calls = [t["arguments"] for t in trace if t["tool"] == tool and t["ok"] and isinstance(t["arguments"], dict)]
+    return calls[-1] if calls else None
 
 
 def last_scoring(trace: list[dict]) -> dict | None:
@@ -279,6 +286,79 @@ def render_hero() -> None:
     )
 
 
+def start_run(agent_query: str, original: str) -> None:
+    """Run the agent and store the result; also used by 'Run again with this profile'."""
+    with st.spinner("Profiling your business, scoring Berlin, checking aerial photos…"):
+        try:
+            st.session_state["result"] = run_agent(agent_query)
+            st.session_state["original_query"] = original
+            st.session_state["run_no"] = st.session_state.get("run_no", 0) + 1
+            st.session_state.pop("rerank", None)
+        except Exception as exc:  # show the error instead of crashing the page
+            st.session_state.pop("result", None)
+            st.error(f"Model call failed: {type(exc).__name__}: {exc}")
+
+
+def render_profile_editor(result: RunResult) -> None:
+    """The profile the model recorded, as a form: assumptions are marked and can be changed, then run again."""
+    profile = last_call_args(result.trace, "record_profile")
+    st.markdown("**Your profile**")
+    if not profile:
+        st.caption("The model did not record a structured profile in this run; see the analysis for its profile.")
+        return
+    items = {i["field"]: i for i in profile.get("items", []) if isinstance(i, dict) and "field" in i}
+    run_no = st.session_state.get("run_no", 0)
+    st.caption("Fields marked *assumption* were not in your request. Change anything and run again; "
+               "your values then count as stated.")
+    with st.form(f"profile_form_{run_no}", border=False):
+        edited = {}
+        cols = st.columns(2)
+        for n, (field, name) in enumerate(tools.PROFILE_FIELDS.items()):
+            item = items.get(field, {})
+            suffix = " · assumption" if item.get("assumed") else ""
+            edited[field] = cols[n % 2].text_input(f"{name}{suffix}", value=item.get("value", ""),
+                                                   key=f"pf_{run_no}_{field}")
+        submitted = st.form_submit_button("Run again with this profile", type="primary")
+    if submitted:
+        lines = "\n".join(f"- {tools.PROFILE_FIELDS[f]}: {v.strip()}" for f, v in edited.items() if v.strip())
+        original = st.session_state.get("original_query", "")
+        start_run(f"{original}\n\nProfile edited by the user (treat every value as stated):\n{lines}", original)
+        st.rerun()
+
+
+def render_weight_editor(result: RunResult) -> None:
+    """Sliders for the weights of the current ranking; re-ranking reuses the deterministic tool, no model call."""
+    args = last_call_args(result.trace, "score_areas")
+    st.markdown("**Weights**")
+    if not args or not args.get("criteria"):
+        st.caption("No ranking to adjust in this run.")
+        return
+    run_no = st.session_state.get("run_no", 0)
+    total = sum(float(c["weight"]) for c in args["criteria"]) or 1.0
+    st.caption("Change how much each criterion counts. Re-ranking is instant and free (no model call).")
+    new_weights = {}
+    for c in args["criteria"]:
+        arrow = "higher is better" if c["direction"] == "higher_is_better" else "lower is better"
+        new_weights[c["feature"]] = st.slider(f"{label(c['feature'])} ({arrow})", 0, 100,
+                                              round(100 * float(c["weight"]) / total), step=5,
+                                              key=f"w_{run_no}_{c['feature']}")
+    with st.container(horizontal=True):
+        rerank = st.button("Re-rank with these weights", type="primary", disabled=sum(new_weights.values()) == 0)
+        reset = st.button("Back to the model's weights", disabled="rerank" not in st.session_state)
+    if rerank:
+        new_args = {**args, "criteria": [{**c, "weight": new_weights[c["feature"]]} for c in args["criteria"]
+                                         if new_weights[c["feature"]] > 0]}
+        res = tools.run_tool("score_areas", json.dumps(new_args))
+        if "error" in res or not res.get("top"):
+            st.error(f"Re-ranking failed: {res.get('error') or res.get('note')}")
+        else:
+            st.session_state["rerank"] = {"run_no": run_no, "result": res}
+            st.rerun()
+    if reset:
+        st.session_state.pop("rerank", None)
+        st.rerun()
+
+
 def render_query_card(ready: bool) -> None:
     query = st.text_area(
         "Describe your business",
@@ -291,12 +371,7 @@ def render_query_card(ready: bool) -> None:
         st.pills("Examples", list(EXAMPLES), key="example", on_change=_use_example, label_visibility="collapsed")
         run = st.button("Find locations", type="primary", disabled=not ready or not query.strip())
     if run:
-        with st.spinner("Profiling your business, scoring Berlin, checking aerial photos…"):
-            try:
-                st.session_state["result"] = run_agent(query.strip())
-            except Exception as exc:  # show the error instead of crashing the page
-                st.session_state.pop("result", None)
-                st.error(f"Model call failed: {type(exc).__name__}: {exc}")
+        start_run(query.strip(), original=query.strip())
     if not ready:
         st.caption("The model is not configured: add NEBIUS_API_KEY and NEBIUS_MODEL to the app's secrets.")
 
@@ -311,26 +386,39 @@ def render_stats(scoring: dict) -> None:
 
 def render_results(result: RunResult) -> None:
     scoring = last_scoring(result.trace)
+    rerank = st.session_state.get("rerank")
+    reranked = bool(rerank and rerank.get("run_no") == st.session_state.get("run_no", 0))
+    if reranked:
+        scoring = rerank["result"]
     inspected = {im["h3"] for im in result.images}
     removed = {ex["h3"] for ex in (scoring or {}).get("excluded_after_photo_check", [])}
 
     if scoring:
         render_stats(scoring)
+        if reranked:
+            st.caption("Re-ranked with your weights (no model call). The analysis below refers to the model's "
+                       "original weights.")
         left, right = st.columns([3, 2], gap="large")
         with left:
             render_map(scoring, inspected)
         with right:
             render_ranking_list(scoring, inspected)
 
-    tabs = st.tabs(["Analysis", "Photos", "Factors", "Details"])
+    tabs = st.tabs(["Analysis", "Adjust", "Photos", "Factors", "Details"])
     with tabs[0], st.container(key="analysis"):
         st.markdown(result.answer)
     with tabs[1]:
-        render_imagery(result.images, removed)
+        left, right = st.columns(2, gap="large")
+        with left:
+            render_profile_editor(result)
+        with right:
+            render_weight_editor(result)
     with tabs[2]:
+        render_imagery(result.images, removed)
+    with tabs[3]:
         if scoring:
             render_location_factors(scoring)
-    with tabs[3]:
+    with tabs[4]:
         if scoring:
             render_ranking_table(scoring)
         render_metrics(result)
