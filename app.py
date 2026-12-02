@@ -82,8 +82,7 @@ def render_map(scoring: dict, inspected: set[str]) -> None:
                  'transform:translate(-12px,-12px);box-shadow:0 1px 4px rgba(0,0,0,.6)">&times;</div>')).add_to(fmap)
     if bounds:
         fmap.fit_bounds(bounds, padding=(30, 30), max_zoom=14)
-    st_folium(fmap, height=560, use_container_width=True, returned_objects=[])  # no reruns on map clicks
-    st.caption("Map: © OpenStreetMap contributors. Hexagons ≈ 0.1 km². Hover for values.")
+    st_folium(fmap, height=520, use_container_width=True, returned_objects=[])  # no reruns on map clicks
 
 
 # Short labels for the UI (the model and the tools keep the column names).
@@ -116,25 +115,24 @@ def fmt(feature: str, value) -> str:
     return f"{value:g}" if isinstance(value, float) else str(value)
 
 
-def render_ranking_cards(scoring: dict, inspected: set[str]) -> None:
-    """Ranked areas as compact cards, numbered and coloured like the map."""
+def render_ranking_list(scoring: dict, inspected: set[str]) -> None:
+    """Ranked areas as a quiet list: rank, district, score, two key values. Numbered and coloured like the map."""
+    rows = []
     for rank, area in enumerate(scoring["top"][:5], start=1):
         color = RANK_COLORS[min(rank, len(RANK_COLORS)) - 1]
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="area-row"><span class="rank-badge" style="background:{color}">{rank}</span>'
-                f'<span class="area-title">{area["district"]}</span>'
-                f'<span class="area-score">{area["score"]:.0f}</span></div>',
-                unsafe_allow_html=True,
-            )
-            st.progress(min(max(area["score"] / 100, 0.0), 1.0))
-            key_values = [f"{label(k)}: {fmt(k, v)}" for k, v in list(area["values"].items())[:3]]
-            photo = ["aerial photo checked"] if area["h3"] in inspected else []
-            st.caption(" · ".join(key_values + photo))
+        values = " · ".join(f"{label(k)} {fmt(k, v)}" for k, v in list(area["values"].items())[:2])
+        photo = " · photo checked" if area["h3"] in inspected else ""
+        rows.append(
+            f'<div class="rank-row"><span class="rank-dot" style="background:{color}">{rank}</span>'
+            f'<div class="rank-main"><div class="rank-title">{area["district"]}</div>'
+            f'<div class="rank-meta">{values}{photo}</div></div>'
+            f'<div class="rank-score">{area["score"]:.0f}</div></div>'
+        )
+    st.markdown(f'<div class="rank-list">{"".join(rows)}</div>', unsafe_allow_html=True)
     excluded = scoring.get("excluded_after_photo_check", [])
     if excluded:
-        lines = "\n".join(f"- {ex['reason']}" for ex in excluded)
-        st.warning(f"**{len(excluded)} removed after the photo check** (red × on the map), then re-ranked:\n{lines}")
+        reasons = "; ".join(ex["reason"] for ex in excluded)
+        st.caption(f"Removed after the photo check (× on the map): {reasons}")
 
 
 def render_ranking_table(scoring: dict) -> None:
@@ -225,25 +223,23 @@ EXAMPLES = {
 
 CSS = """
 <style>
-[data-testid="stMainBlockContainer"] {max-width: 1320px; padding-top: 4.2rem;}
-.hero-title {font-size: 2.7rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; margin: 0;}
-.hero-title span {color: #7cbcff;}
-.hero-sub {color: #9aa5b4; font-size: 1.08rem; margin: .35rem 0 .6rem 0; max-width: 46rem;}
-.area-row {display: flex; align-items: center; gap: .55rem; margin-bottom: .15rem;}
-.rank-badge {display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px;
-             height: 28px; border-radius: 50%; color: #0e131a; font-weight: 700; font-size: .85rem;}
-.area-title {font-weight: 600; font-size: 1rem;}
-.area-score {margin-left: auto; font-weight: 700; font-size: 1.15rem; color: #7cbcff;}
-.muted {color: #8a95a5; font-size: .85rem; font-weight: 400;}
-.kpi-row {display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; margin-bottom: 1rem;}
-.kpi {background: #141b24; border: 1px solid #263140; border-radius: .75rem; padding: .7rem .9rem;}
-.kpi-label {font-size: .78rem; color: #8a95a5; margin-bottom: .2rem;}
-.kpi-value {font-size: 1.3rem; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere;}
-.st-key-analysis h1 {font-size: 1.35rem;} .st-key-analysis h2 {font-size: 1.2rem;}
-.st-key-analysis h3 {font-size: 1.05rem;} .st-key-analysis h1, .st-key-analysis h2 {margin-top: 1rem;}
-@media (max-width: 900px) {.kpi-row {grid-template-columns: repeat(2, minmax(0, 1fr));}}
-.section-label {font-size: .78rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-                color: #8a95a5; margin: 1.4rem 0 .4rem 0;}
+[data-testid="stMainBlockContainer"] {max-width: 1180px; padding-top: 5rem;}
+.hero-title {font-size: 2.2rem; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; margin: 0;}
+.hero-sub {color: #8a95a5; font-size: 1rem; margin: .5rem 0 1.6rem 0;}
+.rank-list {border-top: 1px solid #1f2834;}
+.rank-row {display: flex; align-items: center; gap: .8rem; padding: .7rem 0; border-bottom: 1px solid #1f2834;}
+.rank-dot {display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px;
+           border-radius: 50%; color: #0e131a; font-weight: 700; font-size: .78rem;}
+.rank-main {min-width: 0;}
+.rank-title {font-weight: 500;}
+.rank-meta {color: #8a95a5; font-size: .82rem; margin-top: .1rem;}
+.rank-score {margin-left: auto; font-size: 1.1rem; font-weight: 600; font-variant-numeric: tabular-nums;}
+.stats {display: flex; gap: 3rem; margin: 2.2rem 0 1.4rem 0;}
+.stat-label {font-size: .78rem; color: #8a95a5;}
+.stat-value {font-size: 1.5rem; font-weight: 600; letter-spacing: -0.01em;}
+.st-key-analysis h1 {font-size: 1.25rem;} .st-key-analysis h2 {font-size: 1.1rem;}
+.st-key-analysis h3 {font-size: 1rem;} .st-key-analysis h1, .st-key-analysis h2 {margin-top: 1.2rem;}
+@media (max-width: 900px) {.stats {gap: 1.5rem; flex-wrap: wrap;}}
 </style>
 """
 
@@ -257,61 +253,45 @@ def _use_example() -> None:
 
 def render_sidebar() -> bool:
     with st.sidebar:
-        st.markdown("### How it works")
-        st.markdown(
-            "1. **Describe** your business in plain words.\n"
-            "2. **Nemotron** turns it into a profile, picks criteria and weights.\n"
-            "3. **Deterministic tools** score 9,460 hexagons across Berlin.\n"
-            "4. The model **looks at aerial photos** of the top areas and drops places that cannot work.\n"
-            "5. You get a ranked map with a sourced explanation."
-        )
-        st.markdown("### Model")
-        st.markdown("NVIDIA **Nemotron 3.5 Super VL** (open weights) via Nebius Token Factory.")
-        st.markdown("### Open data")
+        st.markdown("**How it works**")
         st.caption(
-            "OpenStreetMap · VBB timetable · Zensus 2022 · Bodenrichtwerte 2026 · Verkehrsmengen 2023 · "
-            "Berlin aerial photos 2024. Sources and licences: data/SOURCES.md."
+            "You describe your business. Nemotron 3.5 Super VL (open weights, Nebius Token Factory) turns it into "
+            "criteria and weights, deterministic tools score 9,460 hexagons across Berlin, and the model checks "
+            "2024 aerial photos of the top areas before it explains the result."
         )
-        st.markdown("### Responsible use")
-        st.caption(
-            "Scores are estimates from open data, not rents or available plots. Every number comes from a tool "
-            "result and every run shows its trace. You make the decision."
-        )
+        st.markdown("**Data**")
+        st.caption("OpenStreetMap, VBB timetable, Zensus 2022, land values 2026, traffic counts 2023, aerial photos "
+                   "2024. Open data only; sources in data/SOURCES.md.")
+        st.markdown("**Limits**")
+        st.caption("Scores are estimates, not rents or available plots. Every number comes from a tool result. "
+                   "You make the decision.")
         key_ok, model_ok = config_ready()
-        st.divider()
-        st.caption(f"API key: {'set' if key_ok else 'missing'} · Model ID: {'set' if model_ok else 'missing'}")
+        st.caption(f"API key {'set' if key_ok else 'missing'} · Model ID {'set' if model_ok else 'missing'}")
     return key_ok and model_ok
 
 
 def render_hero() -> None:
     st.markdown(CSS, unsafe_allow_html=True)
     st.markdown(
-        '<div class="hero-title">site<span>seer</span></div>'
-        '<div class="hero-sub">Find the right place in Berlin for your business, from a döner shop to a warehouse. '
-        "Describe what you need and get a ranked map with a sourced explanation for every score.</div>",
+        '<div class="hero-title">siteseer</div>'
+        '<div class="hero-sub">Where in Berlin should your business open? Describe it, get a ranked map.</div>',
         unsafe_allow_html=True,
     )
-    with st.container(horizontal=True, gap="small"):
-        st.badge("Berlin, 12 districts", icon=":material/location_on:", color="blue")
-        st.badge("Open data only", icon=":material/public:", color="green")
-        st.badge("Nemotron 3.5 Super VL", icon=":material/visibility:", color="violet")
-        st.badge("Checks aerial photos", icon=":material/satellite_alt:", color="orange")
 
 
 def render_query_card(ready: bool) -> None:
-    with st.container(border=True):
-        st.pills("Try an example", list(EXAMPLES), key="example", on_change=_use_example)
-        query = st.text_area(
-            "Describe your business and what the place needs",
-            key="query",
-            height=100,
-            placeholder="e.g. I want to open a döner shop near students and nightlife, with few competitors nearby",
-        )
-        with st.container(horizontal=True, horizontal_alignment="right"):
-            run = st.button("Find locations", type="primary", icon=":material/search:",
-                            disabled=not ready or not query.strip())
+    query = st.text_area(
+        "Describe your business",
+        key="query",
+        height=90,
+        label_visibility="collapsed",
+        placeholder="e.g. A döner shop near students and nightlife, with few competitors nearby",
+    )
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.pills("Examples", list(EXAMPLES), key="example", on_change=_use_example, label_visibility="collapsed")
+        run = st.button("Find locations", type="primary", disabled=not ready or not query.strip())
     if run:
-        with st.spinner("Nemotron is profiling your business, scoring Berlin and checking aerial photos…"):
+        with st.spinner("Profiling your business, scoring Berlin, checking aerial photos…"):
             try:
                 st.session_state["result"] = run_agent(query.strip())
             except Exception as exc:  # show the error instead of crashing the page
@@ -321,36 +301,12 @@ def render_query_card(ready: bool) -> None:
         st.caption("The model is not configured: add NEBIUS_API_KEY and NEBIUS_MODEL to the app's secrets.")
 
 
-def render_empty_state() -> None:
-    st.markdown('<div class="section-label">What you get</div>', unsafe_allow_html=True)
-    cols = st.columns(3)
-    cards = [
-        (":material/map:", "A ranked map", "The best hexagons for your business across all of Berlin, "
-                                            "with the values behind every score."),
-        (":material/satellite_alt:", "A visual check", "The model looks at 2024 aerial photos of the top areas and "
-                                                       "removes places that cannot work, such as parks or palaces."),
-        (":material/fact_check:", "Honest gaps", "What the data covers, what is only a proxy and what you still "
-                                                 "need to check yourself, such as rent and availability."),
-    ]
-    for col, (icon, title, text) in zip(cols, cards):
-        with col.container(border=True):
-            st.markdown(f"#### {icon} {title}")
-            st.caption(text)
-
-
-def render_kpis(result: RunResult, scoring: dict | None) -> None:
-    best = scoring["top"][0] if scoring else None
-    removed = len((scoring or {}).get("excluded_after_photo_check", []))
-    values = [
-        ("Best area", best["district"] if best else "n/a"),
-        ("Top score", f"{best['score']:.0f} / 100" if best else "n/a"),
-        ("Areas compared", f"{scoring['candidates']:,}" if scoring else "n/a"),
-        ("Photos checked", f"{len(result.images)}" + (f" · {removed} removed" if removed else "")),
-        ("Time · cost", f"{result.latency_s:.0f} s · " + ("n/a" if result.cost_usd is None else f"${result.cost_usd:.3f}")),
-    ]
-    cards = "".join(f'<div class="kpi"><div class="kpi-label">{name}</div><div class="kpi-value">{value}</div></div>'
-                    for name, value in values)
-    st.markdown(f'<div class="kpi-row">{cards}</div>', unsafe_allow_html=True)
+def render_stats(scoring: dict) -> None:
+    best = scoring["top"][0]
+    stats = [("Best area", best["district"]), ("Score", f"{best['score']:.0f}"),
+             ("Areas compared", f"{scoring['candidates']:,}")]
+    items = "".join(f'<div><div class="stat-label">{k}</div><div class="stat-value">{v}</div></div>' for k, v in stats)
+    st.markdown(f'<div class="stats">{items}</div>', unsafe_allow_html=True)
 
 
 def render_results(result: RunResult) -> None:
@@ -358,17 +314,15 @@ def render_results(result: RunResult) -> None:
     inspected = {im["h3"] for im in result.images}
     removed = {ex["h3"] for ex in (scoring or {}).get("excluded_after_photo_check", [])}
 
-    st.markdown('<div class="section-label">Result</div>', unsafe_allow_html=True)
-    render_kpis(result, scoring)
     if scoring:
-        left, right = st.columns([3, 2], gap="medium")
+        render_stats(scoring)
+        left, right = st.columns([3, 2], gap="large")
         with left:
             render_map(scoring, inspected)
         with right:
-            render_ranking_cards(scoring, inspected)
+            render_ranking_list(scoring, inspected)
 
-    tabs = st.tabs(["Analysis", f"Aerial photos ({len(result.images)})", "Location factors", "All values",
-                    "How it was computed"])
+    tabs = st.tabs(["Analysis", "Photos", "Factors", "Details"])
     with tabs[0], st.container(key="analysis"):
         st.markdown(result.answer)
     with tabs[1]:
@@ -379,14 +333,13 @@ def render_results(result: RunResult) -> None:
     with tabs[3]:
         if scoring:
             render_ranking_table(scoring)
-    with tabs[4]:
         render_metrics(result)
-        st.markdown("**Tool trace**: every call the model made, with arguments and results.")
         render_trace(result.trace)
 
 
 def main() -> None:
-    st.set_page_config(page_title="siteseer · Berlin location finder", page_icon=":material/map:", layout="wide")
+    st.set_page_config(page_title="siteseer · Berlin location finder", page_icon=":material/map:", layout="wide",
+                       initial_sidebar_state="collapsed")
     ready = render_sidebar()
     render_hero()
     render_query_card(ready)
@@ -401,8 +354,6 @@ def main() -> None:
         st.info("The app was updated since your last run. Please run your query again.")
     if result:
         render_results(result)
-    else:
-        render_empty_state()
 
 
 if __name__ == "__main__":
