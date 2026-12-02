@@ -1,0 +1,23 @@
+{
+  "doener": {
+    "label": "Ich bin ein Dönerladenbesitzer",
+    "weights": {
+      "vbb_haltestellen": 0.2,
+      "einwohner": 0.15,
+      "einzelhandel": 0.15,
+      "nachtleben": 0.1,
+      "schulen_unis": 0.1,
+      "buero_arbeitsplaetze": 0.05,
+      "-konkurrenz_imbiss": 0.25
+    }
+  },
+  "lager": {
+    "label": "Ich brauche eine neue Lagerhalle für mein Unternehmen",
+    "weights": {
+      "gewerbe_anteil": 0.4,
+      "-autobahn_km": 0.35,
+      "lagerhallen": 0.1,
+      "-wohn_anteil": 0.15
+    }
+  }
+}

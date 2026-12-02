@@ -21,3 +21,5 @@ venv/
 cache/
 # log of the --all run
 geo/run_all.log
+# large raw downloads (VBB GTFS, Zensus grid)
+geo/daten/

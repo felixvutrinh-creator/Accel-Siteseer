@@ -2,5 +2,9 @@
   {
     "name": "Friedrichshain-Kreuzberg",
     "slug": "friedrichshain-kreuzberg"
+  },
+  {
+    "name": "Neukölln",
+    "slug": "neukoelln"
   }
 ]

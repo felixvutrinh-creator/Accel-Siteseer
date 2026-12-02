@@ -8,11 +8,16 @@ Output per district in geo/output/<slug>/:
     hexagone.geojson  hexagons (WGS84) with features + one placeholder score per profile (for the map)
     features.csv      same features without geometry (input for the model)
 Plus geo/output/bezirke.json (generated districts) and geo/output/profile.json (user types + weights).
+
+Needs two downloads in geo/daten/ (gitignored, see data/SOURCES.md):
+    geo/daten/vbb/GTFS.zip                              VBB timetable (stops.txt)
+    geo/daten/zensus/Zensus2022_Bevoelkerungszahl.zip   Zensus 2022 population, 100 m grid
 """
 
 from __future__ import annotations
 
 import argparse
+import zipfile
 import json
 import re
 from functools import lru_cache
@@ -22,26 +27,34 @@ import geopandas as gpd
 import h3
 import osmnx as ox
 import pandas as pd
+from pyproj import Transformer
 from shapely.geometry import Polygon
 
 H3_RES = 9  # ~0.1 km2 per hexagon, roughly a few street blocks
 METRIC_CRS = "EPSG:25833"  # ETRS89 / UTM 33N, metres; used for areas and distances
 OUT_DIR = Path(__file__).parent / "output"
 
-BEZIRKE = [
-    "Mitte",
-    "Friedrichshain-Kreuzberg",
-    "Pankow",
-    "Charlottenburg-Wilmersdorf",
-    "Spandau",
-    "Steglitz-Zehlendorf",
-    "Tempelhof-Schöneberg",
-    "Neukölln",
-    "Treptow-Köpenick",
-    "Marzahn-Hellersdorf",
-    "Lichtenberg",
-    "Reinickendorf",
-]
+DATA_DIR = Path(__file__).parent / "daten"
+GTFS_ZIP = DATA_DIR / "vbb" / "GTFS.zip"
+ZENSUS_ZIP = DATA_DIR / "zensus" / "Zensus2022_Bevoelkerungszahl.zip"
+BERLIN_BBOX = (13.0, 52.3, 13.8, 52.7)  # lon/lat, a bit larger than Berlin
+
+# District name -> OSM relation id of the Bezirk (admin_level 9). Looking up by name is not enough:
+# six districts share their name with a smaller Ortsteil (e.g. "Mitte" 39 km2 vs. Ortsteil "Mitte" 11 km2).
+BEZIRKE = {
+    "Mitte": 16347,
+    "Friedrichshain-Kreuzberg": 55764,
+    "Pankow": 164723,
+    "Charlottenburg-Wilmersdorf": 404538,
+    "Spandau": 16343,
+    "Steglitz-Zehlendorf": 55734,
+    "Tempelhof-Schöneberg": 158437,
+    "Neukölln": 162902,
+    "Treptow-Köpenick": 55754,
+    "Marzahn-Hellersdorf": 164712,
+    "Lichtenberg": 404554,
+    "Reinickendorf": 16334,
+}
 
 # Count features: number of OSM objects per hexagon.
 COUNT_TAGS: dict[str, dict] = {
@@ -68,12 +81,12 @@ PROFILE = {
     "doener": {
         "label": "Ich bin ein Dönerladenbesitzer",
         "weights": {
-            "oepnv_haltestellen": 0.25,
-            "einzelhandel": 0.20,
-            "nachtleben": 0.15,
+            "vbb_haltestellen": 0.20,  # official VBB stops instead of the OSM count
+            "einwohner": 0.15,
+            "einzelhandel": 0.15,
+            "nachtleben": 0.10,
             "schulen_unis": 0.10,
-            "buero_arbeitsplaetze": 0.10,
-            "wohn_anteil": 0.10,
+            "buero_arbeitsplaetze": 0.05,
             "-konkurrenz_imbiss": 0.25,
         },
     },
@@ -95,8 +108,10 @@ def slugify(name: str) -> str:
 
 
 def get_district(name: str) -> gpd.GeoDataFrame:
-    """District boundary polygon from OSM (Nominatim)."""
-    return ox.geocode_to_gdf(f"{name}, Berlin, Germany")
+    """District boundary polygon from OSM, looked up by relation id."""
+    if name not in BEZIRKE:
+        raise ValueError(f"Unknown district {name!r}. Choose one of: {', '.join(BEZIRKE)}")
+    return ox.geocode_to_gdf(f"R{BEZIRKE[name]}", by_osmid=True)
 
 
 def build_hexagons(district: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
@@ -182,6 +197,66 @@ def autobahn_distance(hexes: gpd.GeoDataFrame) -> None:
     print(f"  autobahn_km: median {hexes['autobahn_km'].median():.1f}")
 
 
+def require(path: Path, how: str) -> None:
+    if not path.exists():
+        raise FileNotFoundError(f"{path} is missing. {how}")
+
+
+@lru_cache(maxsize=1)
+def vbb_stops() -> pd.DataFrame:
+    """VBB boarding points (poles/platforms) inside the Berlin bbox, with a station id."""
+    require(GTFS_ZIP, "Download https://unternehmen.vbb.de/fileadmin/user_upload/VBB/Dokumente/"
+                      "API-Datensaetze/gtfs-mastscharf/GTFS.zip into geo/daten/vbb/")
+    with zipfile.ZipFile(GTFS_ZIP) as z, z.open("stops.txt") as f:
+        stops = pd.read_csv(f, usecols=["stop_id", "stop_lat", "stop_lon", "location_type", "parent_station"],
+                            dtype={"stop_id": str, "parent_station": str})
+    lon0, lat0, lon1, lat1 = BERLIN_BBOX
+    stops = stops[(stops["location_type"].fillna(0) == 0)
+                  & stops["stop_lon"].between(lon0, lon1) & stops["stop_lat"].between(lat0, lat1)].copy()
+    # "mastscharf" = one row per pole/platform; group them into stations via parent_station
+    stops["station"] = stops["parent_station"].fillna(stops["stop_id"])
+    stops["h3"] = [h3.latlng_to_cell(la, lo, H3_RES) for la, lo in zip(stops["stop_lat"], stops["stop_lon"])]
+    return stops
+
+
+def vbb_feature(hexes: gpd.GeoDataFrame) -> None:
+    """Number of distinct VBB stops (stations, not single poles) per hexagon."""
+    counts = vbb_stops().groupby("h3")["station"].nunique()
+    hexes["vbb_haltestellen"] = hexes["h3"].map(counts).fillna(0).astype(int)
+    print(f"  vbb_haltestellen: {hexes['vbb_haltestellen'].sum()}")
+
+
+@lru_cache(maxsize=1)
+def zensus_berlin() -> pd.DataFrame:
+    """Zensus 2022 population per 100 m cell inside the Berlin bbox, with the H3 cell of its centre."""
+    cache = DATA_DIR / "zensus" / "berlin_100m.csv"
+    if cache.exists():
+        return pd.read_csv(cache)
+    require(ZENSUS_ZIP, "Download https://www.destatis.de/static/DE/zensus/gitterdaten/"
+                        "Zensus2022_Bevoelkerungszahl.zip into geo/daten/zensus/")
+    # Germany-wide file (~150 MB): read once, keep only Berlin, cache the small result
+    to_laea = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True)
+    x0, y0 = to_laea.transform(BERLIN_BBOX[0], BERLIN_BBOX[1])
+    x1, y1 = to_laea.transform(BERLIN_BBOX[2], BERLIN_BBOX[3])
+    with zipfile.ZipFile(ZENSUS_ZIP) as z, z.open("Zensus2022_Bevoelkerungszahl_100m-Gitter.csv") as f:
+        grid = pd.read_csv(f, sep=";", usecols=["x_mp_100m", "y_mp_100m", "Einwohner"])
+    grid = grid[grid["x_mp_100m"].between(min(x0, x1), max(x0, x1))
+                & grid["y_mp_100m"].between(min(y0, y1), max(y0, y1))].copy()
+    grid["Einwohner"] = pd.to_numeric(grid["Einwohner"], errors="coerce").fillna(0)
+    lon, lat = Transformer.from_crs("EPSG:3035", "EPSG:4326", always_xy=True).transform(
+        grid["x_mp_100m"].to_numpy(), grid["y_mp_100m"].to_numpy())
+    grid["h3"] = [h3.latlng_to_cell(la, lo, H3_RES) for la, lo in zip(lat, lon)]
+    grid[["h3", "Einwohner"]].to_csv(cache, index=False)
+    return grid[["h3", "Einwohner"]]
+
+
+def zensus_feature(hexes: gpd.GeoDataFrame) -> None:
+    """Residents per hexagon: sum of the 100 m Zensus cells whose centre lies in it."""
+    pop = zensus_berlin().groupby("h3")["Einwohner"].sum()
+    hexes["einwohner"] = hexes["h3"].map(pop).fillna(0).astype(int)
+    print(f"  einwohner: {hexes['einwohner'].sum():,}")
+
+
 def placeholder_score(hexes: gpd.GeoDataFrame, weights: dict[str, float]) -> pd.Series:
     """Weighted sum of min-max normalised features, rescaled to 0-100. The model replaces this later."""
     raw = pd.Series(0.0, index=hexes.index)
@@ -206,6 +281,8 @@ def process(bezirk: str) -> None:
     count_features(hexes, pois)
     area_features(hexes, pois)
     autobahn_distance(hexes)
+    vbb_feature(hexes)
+    zensus_feature(hexes)
     for key, prof in PROFILE.items():
         hexes[f"score_{key}"] = placeholder_score(hexes, prof["weights"])
     hexes["bezirk"] = bezirk
