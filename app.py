@@ -53,6 +53,21 @@ def render_map(scoring: dict, inspected: set[str]) -> None:
                      f'border-radius:50%;width:24px;height:24px;line-height:20px;text-align:center;'
                      f'transform:translate(-12px,-12px);box-shadow:0 1px 3px rgba(0,0,0,.4)">{rank}</div>'),
         ).add_to(fmap)
+    for ex in scoring.get("excluded_after_photo_check", []):  # ruled out by the model after looking at the photo
+        try:
+            row, ring = tools.hexagon_outline(ex["h3"])
+        except (ValueError, tools.DataUnavailable):
+            continue
+        latlon = [(lat, lon) for lon, lat in ring]
+        bounds += latlon
+        tip = f"<b>✕ Removed after photo check · {row['bezirk']}</b><br>{ex['reason']}"
+        folium.Polygon(latlon, color="#b30000", weight=2, dash_array="6 4", fill=True, fill_color="#888888",
+                       fill_opacity=0.35, tooltip=folium.Tooltip(tip, sticky=True)).add_to(fmap)
+        center = (sum(p[0] for p in latlon[:-1]) / (len(latlon) - 1), sum(p[1] for p in latlon[:-1]) / (len(latlon) - 1))
+        folium.Marker(center, tooltip=folium.Tooltip(tip, sticky=True), icon=folium.DivIcon(
+            html='<div style="font:700 14px sans-serif;color:#fff;background:#b30000;border:2px solid #fff;'
+                 'border-radius:50%;width:24px;height:24px;line-height:20px;text-align:center;'
+                 'transform:translate(-12px,-12px);box-shadow:0 1px 3px rgba(0,0,0,.4)">✕</div>')).add_to(fmap)
     if bounds:
         fmap.fit_bounds(bounds, padding=(30, 30), max_zoom=14)
     st_folium(fmap, height=480, use_container_width=True, returned_objects=[])  # no reruns on map clicks
@@ -67,16 +82,21 @@ def render_ranking(scoring: dict) -> None:
     ]
     st.dataframe(pd.DataFrame(rows), hide_index=True)
     st.caption("Weights used: " + ", ".join(f"{k} {v}" for k, v in scoring["weights_used"].items()))
+    excluded = scoring.get("excluded_after_photo_check", [])
+    if excluded:
+        lines = "\n".join(f"- `{ex['h3']}`: {ex['reason']}" for ex in excluded)
+        st.warning(f"**Removed after the aerial-photo check** (✕ on the map), then re-ranked:\n{lines}")
 
 
-def render_imagery(images: list[dict]) -> None:
+def render_imagery(images: list[dict], removed: set[str] = frozenset()) -> None:
     """The aerial photos the model looked at, so the user can check its visual reading."""
     if not images:
         return
     st.subheader("Aerial photos the model inspected")
     cols = st.columns(len(images))
     for col, im in zip(cols, images):
-        col.image(im["jpeg"], caption=f"{im['district']} · {im['h3']}", width="stretch")
+        mark = " · ✕ removed after photo check" if im["h3"] in removed else ""
+        col.image(im["jpeg"], caption=f"{im['district']} · {im['h3']}{mark}", width="stretch")
     st.caption(
         f"Red outline = hexagon. Photo: {tools.AERIAL_SOURCE}. "
         "Findings in the answer are the model's visual reading, not verified facts."
@@ -148,7 +168,8 @@ def main() -> None:
             render_ranking(scoring)
         st.subheader("Analysis")
         st.markdown(result.answer)
-        render_imagery(result.images)
+        removed = {ex["h3"] for ex in (scoring or {}).get("excluded_after_photo_check", [])}
+        render_imagery(result.images, removed)
         render_metrics(result)
         render_trace(result.trace)
 

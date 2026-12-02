@@ -138,6 +138,16 @@ class ScoreAreasArgs(BaseModel):
     districts: list[str] | None = Field(None, description="District names to include; omit for all available.")
     filters: list[Filter] = Field(default_factory=list, description="Hard limits applied before scoring.")
     top_n: int = Field(5, ge=1, le=10)
+    exclude: list["Exclusion"] = Field(
+        default_factory=list,
+        description="Hexagons to leave out because an aerial photo showed they cannot work for this customer "
+                    "(e.g. park, palace, water, cemetery, sports ground). Re-run with the same criteria and filters.",
+    )
+
+
+class Exclusion(BaseModel):
+    h3: str = Field(description="Hexagon id from an earlier score_areas result.")
+    reason: str = Field(min_length=3, max_length=400, description="Short reason based on what the photo showed.")
 
 
 class InspectImageryArgs(BaseModel):
@@ -184,6 +194,11 @@ def get_area_candidates(args: AreaCandidatesArgs) -> dict:
 
 def score_areas(args: ScoreAreasArgs) -> dict:
     sel = _select(load_features(), args.districts, args.filters).copy()
+    excluded = [{"h3": e.h3, "reason": e.reason} for e in args.exclude if e.h3 in set(sel["h3"])]
+    unknown = [e.h3 for e in args.exclude if e.h3 not in set(sel["h3"])]
+    if unknown:
+        raise ValueError(f"exclude contains ids that are not candidates: {unknown}. Use h3 ids from score_areas.")
+    sel = sel[~sel["h3"].isin({e["h3"] for e in excluded})]
     if sel.empty:
         return {"candidates": 0, "top": [], "note": "No hexagon passes the filters. Relax a filter and retry."}
 
@@ -208,6 +223,7 @@ def score_areas(args: ScoreAreasArgs) -> dict:
         "weights_used": {c.feature: round(c.weight / total_weight, 3) for c in args.criteria},
         "method": "min-max normalisation across all candidates; score = sum(weight * normalised value) * 100",
         "missing_values_filled_with_median": filled,
+        "excluded_after_photo_check": excluded,
         "top": [
             {
                 "h3": row["h3"],

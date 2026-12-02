@@ -74,9 +74,13 @@ def run_agent(user_query: str, model_id: str | None = None) -> RunResult:
     answer, stopped_early = "", True
 
     start = time.perf_counter()
-    for _ in range(config.MAX_ITERATIONS):
+    for iteration in range(config.MAX_ITERATIONS):
+        last = iteration == config.MAX_ITERATIONS - 1
+        if last:  # out of steps: no more tools, the model must write its answer from what it has
+            messages.append({"role": "user", "content": "Step limit reached. Write the final answer now from the "
+                             "tool results so far, without calling tools, and say if anything is unfinished."})
         response = client.chat.completions.create(
-            model=model_id, messages=messages, tools=schemas, tool_choice="auto"
+            model=model_id, messages=messages, tools=schemas, tool_choice="none" if last else "auto"
         )
         model_calls += 1
         if response.usage:
@@ -106,6 +110,7 @@ def run_agent(user_query: str, model_id: str | None = None) -> RunResult:
             jpeg = result.pop("_image_jpeg", None)
             if jpeg:
                 new_images.append({"h3": result["h3"], "district": result["district"], "jpeg": jpeg})
+                result["photos_left"] = config.MAX_IMAGES_PER_RUN - len(images) - len(new_images)
             trace.append({
                 "step": model_calls,
                 "tool": tc.function.name,
