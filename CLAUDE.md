@@ -3,13 +3,17 @@
 One-day hackathon build (Accel AI Innovate, Berlin, 2 Dec 2026). Team of two: an electrical-engineering student (builds) and a geography student (domain expert: criteria, data, checking results).
 
 ## What we are building
-An agent that tells companies which locations suit them. A company describes its needs in plain language
-(e.g. "last-mile warehouse, 800 m2, customers in Berlin, good access to the A10") and gets a ranked map of
+An agent that tells people and businesses which locations in Berlin suit them. Anyone who wants to open a site
+describes their needs in plain language (e.g. "döner shop near students and nightlife, few competitors nearby" or
+"warehouse for our online shop, 2000 m2, trucks from the Autobahn, night shifts") and gets a ranked map of
 areas in Berlin with a sourced explanation for every score.
 
-- Customer (hypothesis, not yet validated with real customers): logistics SMEs and expanding retailers.
-- Problem: site decisions rely on slow consulting, broker listings or checklists that often compare little more than rent. Suitable sites are scarce.
-- Niche: warehouse/logistics sites within the city of Berlin only (no Brandenburg for now). Do not widen the scope.
+- Customer (hypothesis, not yet validated with real customers): founders and small businesses who want to become or stay
+  independent and need a location (shops, food, services, workshops), plus SMEs with logistics needs (warehouses, depots).
+- Problem: location decisions rely on gut feeling, slow consulting, broker listings or checklists that often compare little
+  more than rent. Founders without a consulting budget have no good tool at all.
+- Scope: any business type, but the city of Berlin only (no Brandenburg for now). Do not widen the geography.
+  Widened from "logistics only" on 2 Dec 2026 by team decision.
 - Selling point: the analysis is tailor-made. Two different customers must get different criteria, weights and rankings on the same data.
 - Stack choice: one Python codebase (Streamlit) covers frontend and backend. Do not split into a separate frontend/backend unless asked.
 
@@ -48,8 +52,9 @@ result so the model can correct itself. Log latency and token usage per run; com
 - `challenge_top_pick(...)` optional extra: argue against the top result and show what would change the ranking (or test ranking stability under changed weights). Build only once the core runs.
 
 ### Customer profile (what makes the analysis tailor-made)
-The agent turns the free-text request into a structured profile: industry, space needed (m2), budget or rent ceiling, key customer
-locations/regions, key supplier or hub locations, must-haves and exclusions (e.g. noise limits, 24/7 operation), preferred delivery radius.
+The agent turns the free-text request into a structured profile: type of business, space needed (m2), budget or rent ceiling,
+target customers and where they are, competitors to avoid or clusters to join, supplier or transport needs, must-haves and
+exclusions (e.g. noise limits, 24/7 operation).
 Missing fields are filled with explicit assumptions that are shown to the user and can be edited. Criteria and weights are derived from
 this profile and passed to the tools.
 
@@ -86,7 +91,7 @@ Transparent, sourced explanations; estimates clearly flagged; only open, non-per
 note that a ranking can disadvantage areas, so it must stay explainable.
 
 ## Demo target
-Same city, same data, two different customers (e.g. a food-delivery depot vs. an e-commerce fulfilment centre). The app shows different
+Same city, same data, two very different customers (e.g. a döner shop founder vs. an online shop needing a warehouse). The app shows different
 profiles, criteria, weights and top areas, each with a sourced explanation. Cache both runs for the stage demo and keep a backup video.
 The test set should contain a mix of such different profiles.
 
