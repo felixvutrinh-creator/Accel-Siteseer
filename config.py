@@ -18,9 +18,11 @@ NEBIUS_BASE_URL = "https://api.tokenfactory.nebius.com/v1/"
 
 # --- Agent loop limits ---
 MAX_ITERATIONS = 8
+REQUEST_TIMEOUT_S = 90  # per model call
 
 # --- Price table: USD per 1M tokens, keyed by model ID ---
-# TODO: fill with real prices from the Nebius pricing page once model IDs are verified.
+# TODO: fill with real prices from https://tokenfactory.nebius.com/organization/prices (needs login).
+#       Until a model has an entry, cost is shown as "n/a" rather than guessed.
 PRICES_PER_M_TOKENS: dict[str, dict[str, float]] = {
     # "model-id": {"input": 0.0, "output": 0.0},
 }

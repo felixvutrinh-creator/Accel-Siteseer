@@ -1,39 +1,62 @@
 """Streamlit UI: query input, map, ranked list, explanation, tool trace, and per-run latency/tokens/cost.
 
-Currently a placeholder page so the app can be deployed right away. No model calls yet.
+Current state (step 3): query input, one model call without tools, answer and run metrics.
 """
 
 import streamlit as st
 
 import config
+from agent import RunResult, run_agent
 
-# TODO: def render_query_input() -> str | None
 # TODO: def render_profile(profile: dict) -> None          -- assumptions shown and editable
 # TODO: def render_map(scored_areas: dict) -> None          -- folium map via streamlit-folium
 # TODO: def render_ranking(scored_areas: dict) -> None
 # TODO: def render_trace(trace: list[dict]) -> None         -- tool, arguments, result summary
-# TODO: def render_metrics(result: "RunResult") -> None     -- latency, tokens, cost
 
 
-def render_config_status() -> None:
-    """Show whether the secrets are configured (yes/no only, never the values)."""
+def render_config_status() -> bool:
+    """Show whether the secrets are configured (yes/no only, never the values). Returns True if both are set."""
     key_ok = config.get_secret("NEBIUS_API_KEY") is not None
     model_ok = config.get_secret("NEBIUS_MODEL") is not None
-    mark = lambda ok: "✅" if ok else "❌"  # noqa: E731
-    st.caption(f"Config: {mark(key_ok)} NEBIUS_API_KEY · {mark(model_ok)} NEBIUS_MODEL")
+    mark = {True: "✅", False: "❌"}
+    st.caption(f"Config: {mark[key_ok]} NEBIUS_API_KEY · {mark[model_ok]} NEBIUS_MODEL")
+    return key_ok and model_ok
+
+
+def render_metrics(result: RunResult) -> None:
+    """Latency, tokens and cost for one run."""
+    cols = st.columns(4)
+    cols[0].metric("Latency", f"{result.latency_s:.1f} s")
+    cols[1].metric("Input tokens", f"{result.prompt_tokens:,}")
+    cols[2].metric("Output tokens", f"{result.completion_tokens:,}")
+    cols[3].metric("Cost", "n/a" if result.cost_usd is None else f"${result.cost_usd:.4f}")
+    st.caption(f"Model: `{result.model_id}`" + (" · no price entry yet" if result.cost_usd is None else ""))
 
 
 def main() -> None:
     st.set_page_config(page_title="siteseer", page_icon="🗺️", layout="wide")
     st.title("siteseer")
     st.caption("AI site selection for warehouse and logistics sites in Berlin")
-    st.text_area(
+
+    ready = render_config_status()
+    query = st.text_area(
         "Describe what you need",
         placeholder="Last-mile warehouse, 800 m², customers in Berlin, good access to the A10",
-        disabled=True,
     )
-    st.info("Placeholder: the agent is not connected yet.")
-    render_config_status()
+    if st.button("Run", type="primary", disabled=not ready or not query.strip()):
+        with st.spinner("Asking Nemotron…"):
+            try:
+                st.session_state["result"] = run_agent(query.strip())
+            except Exception as exc:  # show the error instead of crashing the page
+                st.session_state.pop("result", None)
+                st.error(f"Model call failed: {type(exc).__name__}: {exc}")
+
+    result: RunResult | None = st.session_state.get("result")
+    if result:
+        st.markdown(result.answer)
+        render_metrics(result)
+
+    st.info("Early version: no data or tools are connected yet, so there is no map or ranking.")
 
 
 if __name__ == "__main__":
