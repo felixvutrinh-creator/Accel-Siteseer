@@ -3,16 +3,22 @@
 Data: one row per H3 hexagon (~0.1 km2) with features per district, read from geo/output/<district>/features.csv
 (produced by geo/standorte.py on the Geo2 branch). Tools return compact summaries (counts, stats, top N),
 never full tables. If the data is missing, the tool says so instead of guessing.
+inspect_site_imagery fetches an open aerial photo; the agent loop attaches it so a vision model can look at it.
 Arguments are validated with Pydantic; invalid input and errors are returned as tool results so the model can
 correct itself.
 """
 
+import io
 import json
+import math
+import urllib.parse
+import urllib.request
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 import pandas as pd
+from PIL import Image, ImageDraw  # Pillow ships with Streamlit, no extra dependency
 from pydantic import BaseModel, Field, ValidationError
 
 import config
@@ -83,13 +89,19 @@ class DataUnavailable(Exception):
     """Raised when no processed feature files exist."""
 
 
+def load_features() -> pd.DataFrame:
+    """All district feature files in config.GEO_OUTPUT_DIR combined into one table."""
+    return _load_dir(Path(config.GEO_OUTPUT_DIR))
+
+
 @lru_cache(maxsize=4)
-def load_features(geo_dir: Path = config.GEO_OUTPUT_DIR) -> pd.DataFrame:
-    """All district feature files combined into one table (cached per directory)."""
+def _load_dir(geo_dir: Path) -> pd.DataFrame:
+    """Read and cache the feature files of one directory (the eval can point config.GEO_OUTPUT_DIR elsewhere)."""
     files = sorted(geo_dir.glob("*/features.csv"))
     if not files:
-        raise DataUnavailable(f"No feature data found ({geo_dir.relative_to(config.ROOT_DIR)}/*/features.csv).")
-    return pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
+        raise DataUnavailable(f"No feature data found ({geo_dir.name}/*/features.csv).")
+    # _folder remembers which district folder a row came from (needed to find its hexagon outline)
+    return pd.concat([pd.read_csv(f).assign(_folder=f.parent.name) for f in files], ignore_index=True)
 
 
 # --- Argument models (one per tool). Field descriptions end up in the JSON schema the model sees. ---
@@ -123,6 +135,15 @@ class ScoreAreasArgs(BaseModel):
     districts: list[str] | None = Field(None, description="District names to include; omit for all available.")
     filters: list[Filter] = Field(default_factory=list, description="Hard limits applied before scoring.")
     top_n: int = Field(5, ge=1, le=10)
+
+
+class InspectImageryArgs(BaseModel):
+    """Attach the 2024 aerial photo of one hexagon (outlined in red, about 600 m x 600 m, north up) so you can look
+    at it yourself. Use it after score_areas on the top candidates to check the ranking against reality: building
+    types, loading yards, shop frontage, green space, homes nearby, roads, water. Also returns the hexagon's feature
+    values so you can compare what you see with the data."""
+
+    h3: str = Field(description="Hexagon id taken from a score_areas result.")
 
 
 # --- Tool functions ---
@@ -199,12 +220,88 @@ def score_areas(args: ScoreAreasArgs) -> dict:
     }
 
 
+# --- Aerial imagery (Geoportal Berlin WMS, open data, no key) ---
+
+AERIAL_WMS_URL = "https://gdi.berlin.de/services/wms/truedop_2024"
+AERIAL_LAYER = "truedop_2024"
+AERIAL_SOURCE = "Geoportal Berlin, Digitale farbige TrueOrthophotos 2024 (DOP20RGBI), licence dl-de/zero-2-0"
+AERIAL_SPAN_M = 600  # side length of the photo in metres (hexagon is ~350 m across)
+AERIAL_SIZE_PX = 768
+
+
+@lru_cache(maxsize=16)
+def _hex_outlines(folder: Path) -> dict[str, list[list[float]]]:
+    """h3 id -> outer ring [[lon, lat], ...] for one district (from hexagone.geojson, WGS84)."""
+    data = json.loads((folder / "hexagone.geojson").read_text(encoding="utf-8"))
+    return {f["properties"]["h3"]: f["geometry"]["coordinates"][0] for f in data["features"]}
+
+
+def _fetch_aerial(lon: float, lat: float) -> tuple[Image.Image, tuple[float, float, float, float]]:
+    """Square aerial photo centred on lon/lat, plus its bbox (min_lon, min_lat, max_lon, max_lat)."""
+    half_lat = AERIAL_SPAN_M / 2 / 111_320  # metres per degree latitude
+    half_lon = half_lat / math.cos(math.radians(lat))  # keep the photo square in metres
+    bbox = (lon - half_lon, lat - half_lat, lon + half_lon, lat + half_lat)
+    params = {
+        "SERVICE": "WMS", "VERSION": "1.1.1", "REQUEST": "GetMap", "LAYERS": AERIAL_LAYER, "STYLES": "",
+        "SRS": "EPSG:4326", "BBOX": ",".join(f"{v:.6f}" for v in bbox),
+        "WIDTH": AERIAL_SIZE_PX, "HEIGHT": AERIAL_SIZE_PX, "FORMAT": "image/jpeg",
+    }
+    with urllib.request.urlopen(f"{AERIAL_WMS_URL}?{urllib.parse.urlencode(params)}", timeout=20) as resp:
+        if not resp.headers.get("Content-Type", "").startswith("image/"):
+            raise OSError("Aerial photo service returned no image.")
+        return Image.open(io.BytesIO(resp.read())).convert("RGB"), bbox
+
+
+def _draw_outline(img: Image.Image, bbox: tuple, ring: list[list[float]]) -> None:
+    """Draw the hexagon outline in red onto the photo (lon/lat -> pixel, linear at this scale)."""
+    min_lon, min_lat, max_lon, max_lat = bbox
+    w, h = img.size
+    pts = [((lo - min_lon) / (max_lon - min_lon) * w, (max_lat - la) / (max_lat - min_lat) * h) for lo, la in ring]
+    ImageDraw.Draw(img).line(pts + [pts[0]], fill=(255, 0, 0), width=4)
+
+
+def inspect_site_imagery(args: InspectImageryArgs) -> dict:
+    df = load_features()
+    rows = df[df["h3"] == args.h3]
+    if rows.empty:
+        raise ValueError(f"Unknown hexagon id '{args.h3}'. Use an h3 id from a score_areas result.")
+    row = rows.iloc[0]
+    ring = _hex_outlines(Path(config.GEO_OUTPUT_DIR) / row["_folder"]).get(args.h3)
+    if ring is None:
+        raise ValueError(f"No outline found for hexagon '{args.h3}'.")
+
+    lon = sum(p[0] for p in ring[:-1]) / (len(ring) - 1)  # ring is closed: last point repeats the first
+    lat = sum(p[1] for p in ring[:-1]) / (len(ring) - 1)
+    img, bbox = _fetch_aerial(lon, lat)
+    _draw_outline(img, bbox, ring)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=85)
+
+    return {
+        "h3": args.h3,
+        "district": row["bezirk"],
+        "image_attached": True,
+        "photo": f"{AERIAL_SPAN_M} m x {AERIAL_SPAN_M} m, north up, hexagon outlined in red",
+        "source": AERIAL_SOURCE,
+        "feature_values": {f: round(float(row[f]), 3) for f in FEATURES},
+        "how_to_use": (
+            "Look at the attached photo. Describe only what is visible in and right around the red outline. "
+            "Compare it with feature_values and name any mismatch. Present it as your visual reading of a 2024 "
+            "aerial photo, not as a verified fact. Do not guess street names, owners or rents."
+        ),
+        "_image_jpeg": buf.getvalue(),  # removed by the agent loop and attached as an image message
+    }
+
+
 # --- Registry, schemas and dispatcher ---
 
 TOOLS = {
     "get_area_candidates": (AreaCandidatesArgs, get_area_candidates),
     "score_areas": (ScoreAreasArgs, score_areas),
+    "inspect_site_imagery": (InspectImageryArgs, inspect_site_imagery),
 }
+VISION_TOOLS = {"inspect_site_imagery"}  # only offered to models that accept images
+DATA_TOOLS = {"get_area_candidates", "score_areas"}  # their descriptions include the feature catalog
 
 
 def _inline_refs(schema: dict) -> dict:
@@ -227,23 +324,29 @@ def _feature_help() -> str:
     return " Features: " + "; ".join(f"{k}: {v}" for k, v in FEATURES.items()) + "."
 
 
-TOOL_SCHEMAS: list[dict] = [
-    {
+def _schema(name: str) -> dict:
+    model = TOOLS[name][0]
+    description = (model.__doc__ or "").strip() + (_feature_help() if name in DATA_TOOLS else "")
+    return {
         "type": "function",
-        "function": {
-            "name": name,
-            "description": (model.__doc__ or "").strip() + _feature_help(),
-            "parameters": _inline_refs(model.model_json_schema()),
-        },
+        "function": {"name": name, "description": description, "parameters": _inline_refs(model.model_json_schema())},
     }
-    for name, (model, _) in TOOLS.items()
-]
 
 
-def run_tool(name: str, arguments_json: str) -> dict:
+def tool_names(vision: bool) -> list[str]:
+    """Tools offered to the model; the imagery tool only if the model can read images."""
+    return [n for n in TOOLS if vision or n not in VISION_TOOLS]
+
+
+def get_tool_schemas(vision: bool) -> list[dict]:
+    return [_schema(n) for n in tool_names(vision)]
+
+
+def run_tool(name: str, arguments_json: str, allowed: list[str] | None = None) -> dict:
     """Validate arguments and run a tool. Never raises: errors come back as {"error": ...} for the model."""
-    if name not in TOOLS:
-        return {"error": f"Unknown tool '{name}'. Available: {list(TOOLS)}"}
+    allowed = allowed if allowed is not None else list(TOOLS)
+    if name not in allowed:
+        return {"error": f"Unknown tool '{name}'. Available: {allowed}"}
     model, func = TOOLS[name]
     try:
         args = model.model_validate_json(arguments_json or "{}")
@@ -256,6 +359,9 @@ def run_tool(name: str, arguments_json: str) -> dict:
         return {"error": str(exc), "data_gap": True, "note": "Tell the user no area data is loaded yet."}
     except ValueError as exc:
         return {"error": str(exc)}
+    except OSError as exc:  # network problems (e.g. aerial photo service down)
+        return {"error": f"External service not reachable: {exc}", "data_gap": True,
+                "note": "Continue without this tool and tell the user it was unavailable."}
     except Exception as exc:  # unexpected bug: report it, don't crash the run
         return {"error": f"Tool failed: {type(exc).__name__}: {exc}"}
 
