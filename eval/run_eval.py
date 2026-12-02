@@ -75,10 +75,12 @@ def chosen_criteria(trace: list[dict]) -> list[dict]:
     return calls[-1]["arguments"].get("criteria", []) if calls else []
 
 
-def evaluate_case(case: dict, model_id: str) -> dict:
+def evaluate_case(case: dict, model_id: str, runner=None) -> dict:
+    """Run one test case. `runner` defaults to agent.run_agent; baseline_closed.py passes its own."""
     row = {"case_id": case["id"], "model": model_id}
+    runner = runner or agent.run_agent
     try:
-        result = agent.run_agent(case["query"], model_id=model_id)
+        result = runner(case["query"], model_id=model_id)
     except Exception as exc:  # API error, timeout, ...: record it and keep going
         return {**row, "error": f"{type(exc).__name__}: {exc}"[:300], "answered": False}
 
@@ -161,6 +163,11 @@ def main() -> None:
         config.GEO_OUTPUT_DIR = args.data_dir.resolve()
     model_id = args.model or config.get_model_id()
     cases = [c for c in load_testset() if not args.cases or c["id"] in args.cases]
+    run_suite(model_id, cases)
+
+
+def run_suite(model_id: str, cases: list[dict], runner=None) -> None:
+    """Evaluate all cases with one model, append to results.csv and rewrite summary.md."""
     run_id = datetime.now().strftime("%Y-%m-%d %H:%M")
     version = prompt_version()
     try:
@@ -174,7 +181,7 @@ def main() -> None:
         t0 = time.perf_counter()
         row = {"run_id": run_id, "prompt_version": version, "data_hexagons": data_hexagons,
                "features_visible": len(tools.FEATURES),
-               **evaluate_case(case, model_id)}
+               **evaluate_case(case, model_id, runner)}
         rows.append(row)
         status = "ERROR " + row["error"] if row.get("error") else (
             f"jaccard {row['criteria_jaccard']} · weights {row['weight_agreement']} · valid {row['valid_call_share']}")
