@@ -130,6 +130,7 @@ def results_to_markdown(df: pd.DataFrame) -> str:
     summary = pd.DataFrame({
         "cases": g["case_id"].count(),
         "hexagons": g["data_hexagons"].first(),
+        "features": g["features_visible"].first(),
         "photos / case": g["photos"].mean().round(1),
         "answered": g["answered"].mean().map("{:.0%}".format),
         "valid tool calls": g["valid_call_share"].mean().map("{:.0%}".format),
@@ -172,6 +173,7 @@ def main() -> None:
     for case in cases:
         t0 = time.perf_counter()
         row = {"run_id": run_id, "prompt_version": version, "data_hexagons": data_hexagons,
+               "features_visible": len(tools.FEATURES),
                **evaluate_case(case, model_id)}
         rows.append(row)
         status = "ERROR " + row["error"] if row.get("error") else (

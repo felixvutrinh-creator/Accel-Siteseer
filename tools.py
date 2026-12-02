@@ -24,53 +24,56 @@ from pydantic import BaseModel, Field, ValidationError
 import config
 
 # --- Feature catalog: the only columns the model may use. Meaning and units follow geo/standorte.py. ---
-# Left out: oepnv_haltestellen (OSM stop count) duplicates the more reliable vbb_haltestellen.
+# Kept small on purpose: with ~36 near-duplicate features the model kept picking noisy per-hexagon versions
+# (e.g. age share per hexagon, missing for half of Berlin) over the reliable ones. Excluded columns stay in the
+# data and are listed in EXCLUDED_FEATURES with the reason.
 FEATURES: dict[str, str] = {
-    # Location and land use
-    "gewerbe_anteil": "Share of the hexagon covered by industrial/commercial land use (OSM), 0-1",
+    # Land use, access and cost level
+    "gewerbe_amtlich_anteil": "Share of the hexagon in land-value zones whose official predominant use is commercial/industrial (Gutachterausschuss Berlin, 1 Jan 2026), 0-1; where businesses with noise or trucks fit",
+    "kern_misch_anteil": "Share of the hexagon in core/mixed-use zones (M1 Kerngebiet, M2 Mischgebiet; Gutachterausschuss Berlin, 1 Jan 2026), 0-1; where shops, food and services typically sit next to housing",
     "wohn_anteil": "Share of the hexagon covered by residential land use (OSM), 0-1; proxy for noise conflicts",
     "autobahn_km": "Straight-line distance from hexagon centre to nearest Autobahn junction (OSM), km",
-    "lagerhallen": "Number of existing warehouse/industrial buildings in the hexagon (OSM), count",
-    # People and footfall
-    "einwohner": "Residents in the hexagon (Zensus 2022), persons; proxy for local customer density",
-    "vbb_haltestellen": "Distinct public transport stops in the hexagon (VBB timetable), count; footfall and staff access",
-    "schulen_unis": "Schools, universities and colleges in the hexagon (OSM), count; students as customers",
-    "buero_arbeitsplaetze": "Offices in the hexagon (OSM), count; proxy for daytime workers",
-    "einzelhandel": "Shops in the hexagon (OSM), count; proxy for shopping footfall",
-    "nachtleben": "Nightclubs, bars and pubs in the hexagon (OSM), count; evening and night footfall",
-    # Competition and neighbours
-    "konkurrenz_imbiss": "Fast-food outlets in the hexagon (OSM), count; direct competitors for snack/takeaway food",
-    "restaurants": "Restaurants and cafés in the hexagon (OSM), count; food competition or a food cluster (bars/pubs are in nachtleben)",
-    # Same counts within ~600 m of the hexagon centre (hexagon + 2 H3 rings, city-wide): use these for competition
-    # and footfall, because customers and competitors next door matter as much as those in the same hexagon.
-    "konkurrenz_imbiss_600m": "Fast-food outlets within ~600 m (OSM), count; direct competitors nearby",
-    "imbiss_je_10k_einwohner_1km": "Fast-food outlets per 10,000 residents within ~1 km (OSM / Zensus 2022), ratio; competition RELATIVE to demand. Prefer this over raw competitor counts: few competitors often just means few customers. Missing where < 1,000 residents",
-    "restaurants_600m": "Restaurants and cafés within ~600 m (OSM), count",
-    "einzelhandel_600m": "Shops within ~600 m (OSM), count; shopping footfall nearby",
-    "nachtleben_600m": "Nightclubs, bars and pubs within ~600 m (OSM), count",
-    "buero_arbeitsplaetze_600m": "Offices within ~600 m (OSM), count; daytime workers nearby",
-    "schulen_unis_600m": "Schools, universities and colleges within ~600 m (OSM), count",
-    "lagerhallen_600m": "Warehouse/industrial buildings within ~600 m (OSM), count; logistics cluster",
-    "vbb_haltestellen_600m": "Distinct public transport stops within ~600 m (VBB timetable), count",
-    # Catchment, age and cost level
-    "einwohner_1km": "Residents within ~1 km (Zensus 2022, as of 15 May 2022), persons; catchment size",
-    "anteil_unter18": "Share of residents under 18 (Zensus 2022, as of 15 May 2022), 0-1; families with children",
-    "anteil_18_29": "Share of residents aged 18-29 (Zensus 2022, as of 15 May 2022), 0-1; students and young adults",
-    "anteil_ab65": "Share of residents aged 65+ (Zensus 2022, as of 15 May 2022), 0-1; seniors",
     "bodenrichtwert": "Land value, EUR/m2 (Bodenrichtwerte Berlin, as of 1 Jan 2026); proxy for the cost level of the area, NOT a rent",
-    "gewerbe_amtlich_anteil": "Share of the hexagon in land-value zones whose official predominant use is commercial/industrial (Gutachterausschuss Berlin, 1 Jan 2026), 0-1; more reliable than gewerbe_anteil (OSM) for where businesses with noise or trucks fit",
-    "kern_misch_anteil": "Share of the hexagon in core/mixed-use zones (M1 Kerngebiet, M2 Mischgebiet; Gutachterausschuss Berlin, 1 Jan 2026), 0-1; where shops, food and services typically sit next to housing",
-    # Building size (OSM footprints of buildings tagged warehouse/industrial; not all halls are tagged, and these are existing buildings, NOT available space)
+    # Customers and footfall within ~600 m / ~1 km (hexagon + surrounding rings, city-wide)
+    "einwohner_1km": "Residents within ~1 km (Zensus 2022, as of 15 May 2022), persons; catchment size",
+    "anteil_unter18_600m": "Share of residents under 18 within ~600 m (Zensus 2022), 0-1; families with children",
+    "anteil_18_29_600m": "Share of residents aged 18-29 within ~600 m (Zensus 2022), 0-1; students and young adults",
+    "anteil_ab65_600m": "Share of residents aged 65+ within ~600 m (Zensus 2022), 0-1; seniors",
+    "oepnv_abfahrten_600m_h": "Public transport departures per hour within ~600 m (weekday 06-22h, VBB timetable), count/h; transit access and footfall from transit",
+    "einzelhandel_600m": "Shops within ~600 m (OSM), count; shopping footfall nearby",
+    "buero_arbeitsplaetze_600m": "Offices within ~600 m (OSM), count; daytime workers nearby",
+    "schulen_unis_600m": "Schools, universities and colleges within ~600 m (OSM), count; students and pupils nearby",
+    "nachtleben_600m": "Nightclubs, bars and pubs within ~600 m (OSM), count; evening and night footfall",
+    "restaurants_600m": "Restaurants and cafés within ~600 m (OSM), count; food competition or a food cluster",
+    # Competition relative to demand
+    "imbiss_je_10k_einwohner_1km": "Fast-food outlets per 10,000 residents within ~1 km (OSM / Zensus 2022), ratio; competition for snack/takeaway food relative to demand (few outlets in absolute terms often just means few customers). Missing where < 1,000 residents",
+    # Existing warehouse/industrial buildings (OSM footprints; existing buildings, NOT available space)
     "lagerflaeche_m2": "Total footprint of warehouse/industrial buildings in the hexagon (OSM), m2",
     "lagerflaeche_600m_m2": "Total footprint of warehouse/industrial buildings within ~600 m (OSM), m2; size of the logistics/industrial cluster",
-    # Public transport quality (VBB timetable, weekday Wed 9 Dec 2026, 06-22h): better than counting stops
-    "oepnv_abfahrten_h": "Public transport departures per hour in the hexagon (all stops, weekday 06-22h, VBB timetable), count/h",
-    "oepnv_abfahrten_600m_h": "Public transport departures per hour within ~600 m (weekday 06-22h, VBB timetable), count/h; best single measure of transit access and footfall from transit",
-    # Age shares over ~600 m: available for 99 % of populated hexagons and less noisy than per hexagon
-    "anteil_unter18_600m": "Share of residents under 18 within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
-    "anteil_18_29_600m": "Share of residents aged 18-29 within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
-    "anteil_ab65_600m": "Share of residents aged 65+ within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
     "groesste_halle_600m_m2": "Footprint of the largest warehouse/industrial building within ~600 m (OSM), m2; shows where halls of the requested size exist at all",
+}
+
+# Columns in the data that the model does NOT see, and why (kept for the domain expert and the map/eval).
+EXCLUDED_FEATURES: dict[str, str] = {
+    "anteil_unter18": "per hexagon, missing for ~49 % of hexagons -> use anteil_unter18_600m",
+    "anteil_18_29": "per hexagon, missing for ~49 % of hexagons -> use anteil_18_29_600m",
+    "anteil_ab65": "per hexagon, missing for ~49 % of hexagons -> use anteil_ab65_600m",
+    "konkurrenz_imbiss": "raw count in one small hexagon -> use imbiss_je_10k_einwohner_1km",
+    "konkurrenz_imbiss_600m": "raw count ignores demand -> use imbiss_je_10k_einwohner_1km",
+    "restaurants": "per hexagon, noisy -> use restaurants_600m",
+    "einzelhandel": "per hexagon, noisy -> use einzelhandel_600m",
+    "buero_arbeitsplaetze": "per hexagon, noisy -> use buero_arbeitsplaetze_600m",
+    "schulen_unis": "per hexagon, noisy -> use schulen_unis_600m",
+    "nachtleben": "per hexagon, noisy -> use nachtleben_600m",
+    "einwohner": "per hexagon -> use einwohner_1km (catchment)",
+    "vbb_haltestellen": "stop count -> use oepnv_abfahrten_600m_h (departures)",
+    "vbb_haltestellen_600m": "stop count -> use oepnv_abfahrten_600m_h (departures)",
+    "oepnv_abfahrten_h": "per hexagon -> use oepnv_abfahrten_600m_h",
+    "oepnv_haltestellen": "OSM stop count, duplicates the VBB timetable data",
+    "oepnv_haltestellen_600m": "OSM stop count, duplicates the VBB timetable data",
+    "gewerbe_anteil": "OSM land use -> use gewerbe_amtlich_anteil (official)",
+    "lagerhallen": "building count -> use lagerflaeche_m2 (footprint)",
+    "lagerhallen_600m": "building count -> use lagerflaeche_600m_m2 / groesste_halle_600m_m2",
 }
 FeatureName = Literal[tuple(FEATURES)]  # the model can only name features from the catalog
 
