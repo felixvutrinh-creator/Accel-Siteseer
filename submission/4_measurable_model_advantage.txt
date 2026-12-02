@@ -1,18 +1,27 @@
-The eval is reproducible (python eval/run_eval.py). It contains 6 realistic customer queries. For each one, our geography domain expert wrote the expected criteria, directions and weights. Between runs we changed only the model ID.
+The eval is reproducible (python eval/run_eval.py). It contains 6 realistic customer queries. For each one, our geography domain expert wrote the expected criteria, directions and weights. The eval runs the real agent and measures valid tool calls, agreement with the expert (criteria overlap, correct direction, weight agreement), latency and cost per request.
 
-Same prompt and same data, only the model changed:
+1) Open vs. closed baseline, same conditions (prompt v0.7, all of Berlin, 25 features, 3 aerial photos per request, identical agent loop, tools and test set; only the model changed):
+
+Model                                 | Valid tool calls | Criteria overlap | Correct direction | Weight agreement | Median latency | Cost/request
+Nemotron-3.5-Super-VL (open, Nebius)  | 100 %            | 0.54             | 1.00              | 0.67             | 17.5 s         | $0.016
+Claude Sonnet 5.5 (closed baseline)   | 100 %            | 0.52             | 1.00              | 0.68             | 29.8 s         | n/a
+
+The open model matches the closed baseline on every quality metric (the differences are within the noise of 6 cases) and answers about 40 % faster, on open weights. The closed model runs only in eval/baseline_closed.py, never in the product.
+
+2) Choosing the Nemotron model (prompt v0.3, same 6 queries, only the model ID changed):
 
 Model                   | Valid tool calls | Correct direction | Weight agreement | Median latency | Cost/request
 Nemotron-3.5-Super-VL   | 100 %            | 1.00              | 0.74             | 17.9 s         | $0.0057
 nemotron-3-super-120b   | 89 %             | 0.94              | 0.79             | 8.2 s          | $0.0043
 Nemotron-3-Nano-30B     | 90 %             | 0.92              | 0.68             | 68.0 s         | $0.0036
 
-The Super models agree better with the expert than Nano and are 4-8x faster. Super-VL made no invalid tool calls and chose the right direction every time, and it can check aerial photos. That is why it runs in production.
+Super-VL made no invalid tool calls, chose the right direction every time, and can check aerial photos. That is why it runs in production.
 
-Product development, honestly reported:
-- We scaled from 695 hexagons to 9,460 (all of Berlin) and from 12 to 25 features.
-- Agreement with the expert's exact weights fell from 0.74 to 0.61. With more features, the model has more valid ways to express the same need.
-- Valid tool calls (100 %) and correct direction (1.00) stayed perfect.
-- Cost is $0.014 per full analysis and median latency is 15 s.
+3) Improving the product with measurements (Super-VL, same expert test set before and after):
+- Fewer, better features: cutting the features the model sees from 36 near-duplicates to 19 reliable ones raised criteria overlap from 0.40 to 0.51, weight agreement from 0.52 to 0.66 and valid tool calls from 97 % to 100 %, and lowered cost from $0.0165 to $0.0148 per request.
+- Current version (v0.7, all of Berlin, 25 features, 3 aerial photos): 100 % answered, 100 % valid tool calls, correct direction 1.00, weight agreement 0.67, $0.016 per full analysis, median 17.5 s.
+- The aerial-photo check catches what the data misses: for a drive-thru, the data once rated the Charlottenburg Palace grounds as commercial zoning; Super-VL recognised palace and gardens in the photo and removed the site in 3 of 3 runs.
+
+Honestly reported: 6 cases and one run per configuration, so differences of a few hundredths are noise. The runs in section 2 were scored against draft weights before the domain expert corrected the test set. The eval measures criteria and weights, not yet the photo check itself.
 
 Proof link: https://github.com/felixvutrinh-creator/Accel-Siteseer/blob/main/eval/summary.md
