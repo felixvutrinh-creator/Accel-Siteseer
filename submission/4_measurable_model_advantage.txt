@@ -1,0 +1,18 @@
+The eval is reproducible (python eval/run_eval.py). It contains 6 realistic customer queries. For each one, our geography domain expert wrote the expected criteria, directions and weights. Between runs we changed only the model ID.
+
+Same prompt and same data, only the model changed:
+
+Model                   | Valid tool calls | Correct direction | Weight agreement | Median latency | Cost/request
+Nemotron-3.5-Super-VL   | 100 %            | 1.00              | 0.74             | 17.9 s         | $0.0057
+nemotron-3-super-120b   | 89 %             | 0.94              | 0.79             | 8.2 s          | $0.0043
+Nemotron-3-Nano-30B     | 90 %             | 0.92              | 0.68             | 68.0 s         | $0.0036
+
+The Super models agree better with the expert than Nano and are 4-8x faster. Super-VL made no invalid tool calls and chose the right direction every time, and it can check aerial photos. That is why it runs in production.
+
+Product development, honestly reported:
+- We scaled from 695 hexagons to 9,460 (all of Berlin) and from 12 to 25 features.
+- Agreement with the expert's exact weights fell from 0.74 to 0.61. With more features, the model has more valid ways to express the same need.
+- Valid tool calls (100 %) and correct direction (1.00) stayed perfect.
+- Cost is $0.014 per full analysis and median latency is 15 s.
+
+Proof link: https://github.com/felixvutrinh-creator/Accel-Siteseer/blob/main/eval/summary.md

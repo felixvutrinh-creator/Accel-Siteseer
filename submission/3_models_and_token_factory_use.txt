@@ -1,0 +1,10 @@
+All model calls in the product use open-weight NVIDIA Nemotron models on Nebius Token Factory, through the OpenAI-compatible API. The model ID comes only from configuration, so we can swap models without code changes.
+
+- Nemotron-3.5-Super-VL (production model):
+  - turns free text into a customer profile;
+  - chooses criteria and weights and calls our deterministic tools (scoring, area lookups, site imagery);
+  - checks aerial photos of the top sites;
+  - writes the grounded explanation.
+- nemotron-3-super-120b-a12b and Nemotron-3-Nano-30B-A3B: evaluated on the same test set for comparison.
+
+No closed model is used in the product. Claude Code was only a development tool.

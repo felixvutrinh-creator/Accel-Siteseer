@@ -1,0 +1,6 @@
+- Grounding: every number in an answer comes from a tool result. Scoring is deterministic code; the model only sets the parameters.
+- Transparency: the full tool trace, all assumptions, data sources with licence and "data as of" date, and latency, tokens and cost per run are visible in the UI.
+- Flagged estimates and gaps: estimates are marked as such. Data gaps (commercial rents, purchasing power, broadband) are stated, not guessed.
+- No profiling of residents: we use only open, aggregated, non-personal data. We deliberately do not rank areas by origin, religion or social-status indices, so the tool cannot steer businesses away from neighbourhoods because of who lives there.
+- Guardrails: non-building land is never recommended, and official zoning is checked.
+- The human decides: rankings can disadvantage areas, so every ranking is explainable and adjustable.

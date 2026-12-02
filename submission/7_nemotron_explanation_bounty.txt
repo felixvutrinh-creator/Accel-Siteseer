@@ -1,0 +1,14 @@
+What Nemotron does: Nemotron is the core of Siteseer.
+- It turns vague, non-expert language into a structured business profile.
+- It decides which of about 25 location features matter, and how much.
+- It calls our deterministic tools and inspects aerial imagery with the vision-capable Super-VL.
+- It writes an explanation grounded in the tool results.
+
+Why it matters: founders without a consulting budget get a tailor-made, sourced location analysis for about one cent.
+
+How we get the most out of it:
+- Tool calls the model can repair: strict JSON schemas are validated with Pydantic. On an error, the message goes back to the model so it can correct its call.
+- Small tool results: the model never sees the raw datasets.
+- Measured prompt versions: each new system prompt (v0.3 to v0.6) is re-run against a test set written by our domain expert.
+- Visible run metrics: latency, tokens and cost are logged for every run and shown in the UI.
+- Evidence-based model choice: Super-VL reached 100 % valid tool calls and correct direction on every query, and was about 4x faster than Nano.

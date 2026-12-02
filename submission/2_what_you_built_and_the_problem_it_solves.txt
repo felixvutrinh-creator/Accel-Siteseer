@@ -1,0 +1,17 @@
+Siteseer is an AI location advisor for anyone opening a business in Berlin.
+
+Problem: Founders and small businesses (a döner shop, a hairdresser, an online shop needing a warehouse) choose their location by gut feeling, broker listings or rent comparisons. Professional location studies are too expensive for them. Yet the location drives most of their revenue and costs, and it is hard to undo once a lease is signed. Thousands of new businesses in Berlin face this decision every year.
+
+Solution: You describe your business in plain language, for example "döner shop near students and nightlife, few competitors" or "warehouse, 2,000 m², trucks from the Autobahn, night shifts". Siteseer turns this into a structured profile with visible, editable assumptions and chooses criteria and weights. It then ranks all of Berlin on about 9,500 hexagons of ~0.1 km² each. Every score comes with its source. The same data gives different customers different criteria, weights and top areas.
+
+Data (all open):
+- Population and age: Zensus 2022
+- Public-transport departures per hour: VBB timetable
+- Competitors relative to demand: OpenStreetMap
+- Official land values and zoning: Bodenrichtwerte 2026
+- Traffic counts: 2023
+- Parking, Autobahn distance and aerial photos
+
+Guardrails: Non-building land such as parks or palaces is never recommended. Every answer lists which location factors were used, which are the same everywhere in Berlin, and which have no open data.
+
+Business potential: Possible models are a paid report per location decision, or a subscription for brokers, franchise expansion teams and economic-development agencies. The pipeline does not depend on Berlin, and the same open data types exist for other German cities. Willingness to pay is our hypothesis and has not yet been tested with customers.
