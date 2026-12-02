@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Siteseer Standortkarte</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+    #map { position: absolute; inset: 0; }
+    .panel {
+      position: absolute; top: 12px; right: 12px; z-index: 1000;
+      background: #fff; padding: 10px 12px; border-radius: 8px;
+      box-shadow: 0 1px 6px rgba(0,0,0,.25); font-size: 14px; max-width: 300px;
+    }
+    .panel select { width: 100%; margin-top: 4px; font-size: 14px; padding: 4px; }
+    .legend { margin-top: 10px; }
+    .legend .bar { height: 10px; border-radius: 3px;
+      background: linear-gradient(to right, #ffffcc, #fd8d3c, #800026); }
+    .legend .ticks { display: flex; justify-content: space-between; font-size: 12px; color: #555; }
+    #status { margin-top: 6px; font-size: 12px; color: #666; }
+    .leaflet-popup-content td, .leaflet-popup-content th { white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div class="panel">
+    <label for="profil"><b>Wer bist du?</b></label>
+    <select id="profil"></select>
+    <label for="bezirk" style="display:block;margin-top:8px"><b>Bezirk</b></label>
+    <select id="bezirk"></select>
+    <div class="legend">
+      <div>Score (Platzhalter)</div>
+      <div class="bar"></div>
+      <div class="ticks"><span>0</span><span>50</span><span>100</span></div>
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map("map").setView([52.52, 13.405], 11);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      maxZoom: 19,
+    }).addTo(map);
+
+    const select = document.getElementById("bezirk");
+    const profilSelect = document.getElementById("profil");
+    const status = document.getElementById("status");
+    let hexLayer = null;
+    let currentData = null;
+    let profile = {};  // from output/profile.json: {key: {label, weights}}
+
+    // Score 0..100 -> colour (yellow -> red)
+    function color(s) {
+      return s > 85 ? "#800026" : s > 70 ? "#bd0026" : s > 55 ? "#e31a1c" :
+             s > 40 ? "#fc4e2a" : s > 25 ? "#fd8d3c" : s > 10 ? "#feb24c" : "#ffffcc";
+    }
+
+    const LABELS = {
+      konkurrenz_imbiss: "Imbisse (Konkurrenz)",
+      restaurants: "Restaurants/Cafés/Bars",
+      oepnv_haltestellen: "ÖPNV-Haltestellen",
+      schulen_unis: "Schulen/Unis",
+      einzelhandel: "Geschäfte",
+      buero_arbeitsplaetze: "Büros",
+      nachtleben: "Nachtleben",
+      lagerhallen: "Lager-/Industriegebäude",
+      gewerbe_anteil: "Gewerbefläche (Anteil)",
+      wohn_anteil: "Wohnfläche (Anteil)",
+      autobahn_km: "Autobahn-Anschluss (km)",
+      vbb_haltestellen: "VBB-Haltestellen",
+      einwohner: "Einwohner (Zensus 2022)",
+    };
+
+    const scoreKey = () => `score_${profilSelect.value}`;
+
+    function fmt(k, v) {
+      if (v == null) return "–";
+      return k.endsWith("_anteil") ? `${Math.round(v * 100)} %` : v;
+    }
+
+    // Popup lists the features the selected profile uses, with their weight
+    function popup(p) {
+      const weights = profile[profilSelect.value].weights;
+      const rows = Object.entries(weights).map(([feat, w]) => {
+        const k = feat.replace(/^-/, "");
+        const dir = feat.startsWith("-") ? " (weniger = besser)" : "";
+        return `<tr><td>${LABELS[k] ?? k}${dir}</td><td style="text-align:right;padding-left:8px">${fmt(k, p[k])}</td>` +
+               `<td style="color:#888;padding-left:8px">${Math.round(w * 100)} %</td></tr>`;
+      }).join("");
+      return `<b>Score: ${p[scoreKey()]}</b><br><small>${p.h3}</small>` +
+             `<table><tr><th></th><th>Wert</th><th>Gewicht</th></tr>${rows}</table>`;
+    }
+
+    function draw() {
+      if (!currentData) return;
+      if (hexLayer) map.removeLayer(hexLayer);
+      hexLayer = L.geoJSON(currentData, {
+        style: f => ({ fillColor: color(f.properties[scoreKey()]), fillOpacity: 0.6,
+                       color: "#fff", weight: 0.5 }),
+        onEachFeature: (f, layer) => layer.bindPopup(() => popup(f.properties), { maxWidth: 420 }),
+      }).addTo(map);
+    }
+
+    async function loadBezirk(slug) {
+      status.textContent = "Lade …";
+      const res = await fetch(`output/${slug}/hexagone.geojson`);
+      if (!res.ok) { status.textContent = `Keine Daten für ${slug}`; return; }
+      currentData = await res.json();
+      draw();
+      map.fitBounds(hexLayer.getBounds());
+      status.textContent = `${currentData.features.length} Hexagone`;
+    }
+
+    async function init() {
+      const pres = await fetch("output/profile.json");
+      if (pres.ok) profile = await pres.json();
+      for (const [key, p] of Object.entries(profile)) profilSelect.add(new Option(p.label, key));
+      profilSelect.addEventListener("change", draw);
+
+      const res = await fetch("output/bezirke.json");
+      if (!res.ok) {
+        status.textContent = "output/bezirke.json fehlt – erst geo/standorte.py ausführen.";
+        return;
+      }
+      const bezirke = await res.json();
+      for (const b of bezirke) select.add(new Option(b.name, b.slug));
+      select.addEventListener("change", () => loadBezirk(select.value));
+      if (bezirke.length) loadBezirk(bezirke[0].slug);
+    }
+    init();
+  </script>
+</body>
+</html>

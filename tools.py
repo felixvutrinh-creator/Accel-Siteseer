@@ -40,7 +40,37 @@ FEATURES: dict[str, str] = {
     "nachtleben": "Nightclubs, bars and pubs in the hexagon (OSM), count; evening and night footfall",
     # Competition and neighbours
     "konkurrenz_imbiss": "Fast-food outlets in the hexagon (OSM), count; direct competitors for snack/takeaway food",
-    "restaurants": "Restaurants, cafés, bars and pubs in the hexagon (OSM), count; food competition or a food cluster",
+    "restaurants": "Restaurants and cafés in the hexagon (OSM), count; food competition or a food cluster (bars/pubs are in nachtleben)",
+    # Same counts within ~600 m of the hexagon centre (hexagon + 2 H3 rings, city-wide): use these for competition
+    # and footfall, because customers and competitors next door matter as much as those in the same hexagon.
+    "konkurrenz_imbiss_600m": "Fast-food outlets within ~600 m (OSM), count; direct competitors nearby",
+    "imbiss_je_10k_einwohner_1km": "Fast-food outlets per 10,000 residents within ~1 km (OSM / Zensus 2022), ratio; competition RELATIVE to demand. Prefer this over raw competitor counts: few competitors often just means few customers. Missing where < 1,000 residents",
+    "restaurants_600m": "Restaurants and cafés within ~600 m (OSM), count",
+    "einzelhandel_600m": "Shops within ~600 m (OSM), count; shopping footfall nearby",
+    "nachtleben_600m": "Nightclubs, bars and pubs within ~600 m (OSM), count",
+    "buero_arbeitsplaetze_600m": "Offices within ~600 m (OSM), count; daytime workers nearby",
+    "schulen_unis_600m": "Schools, universities and colleges within ~600 m (OSM), count",
+    "lagerhallen_600m": "Warehouse/industrial buildings within ~600 m (OSM), count; logistics cluster",
+    "vbb_haltestellen_600m": "Distinct public transport stops within ~600 m (VBB timetable), count",
+    # Catchment, age and cost level
+    "einwohner_1km": "Residents within ~1 km (Zensus 2022, as of 15 May 2022), persons; catchment size",
+    "anteil_unter18": "Share of residents under 18 (Zensus 2022, as of 15 May 2022), 0-1; families with children",
+    "anteil_18_29": "Share of residents aged 18-29 (Zensus 2022, as of 15 May 2022), 0-1; students and young adults",
+    "anteil_ab65": "Share of residents aged 65+ (Zensus 2022, as of 15 May 2022), 0-1; seniors",
+    "bodenrichtwert": "Land value, EUR/m2 (Bodenrichtwerte Berlin, as of 1 Jan 2026); proxy for the cost level of the area, NOT a rent",
+    "gewerbe_amtlich_anteil": "Share of the hexagon in land-value zones whose official predominant use is commercial/industrial (Gutachterausschuss Berlin, 1 Jan 2026), 0-1; more reliable than gewerbe_anteil (OSM) for where businesses with noise or trucks fit",
+    "kern_misch_anteil": "Share of the hexagon in core/mixed-use zones (M1 Kerngebiet, M2 Mischgebiet; Gutachterausschuss Berlin, 1 Jan 2026), 0-1; where shops, food and services typically sit next to housing",
+    # Building size (OSM footprints of buildings tagged warehouse/industrial; not all halls are tagged, and these are existing buildings, NOT available space)
+    "lagerflaeche_m2": "Total footprint of warehouse/industrial buildings in the hexagon (OSM), m2",
+    "lagerflaeche_600m_m2": "Total footprint of warehouse/industrial buildings within ~600 m (OSM), m2; size of the logistics/industrial cluster",
+    # Public transport quality (VBB timetable, weekday Wed 9 Dec 2026, 06-22h): better than counting stops
+    "oepnv_abfahrten_h": "Public transport departures per hour in the hexagon (all stops, weekday 06-22h, VBB timetable), count/h",
+    "oepnv_abfahrten_600m_h": "Public transport departures per hour within ~600 m (weekday 06-22h, VBB timetable), count/h; best single measure of transit access and footfall from transit",
+    # Age shares over ~600 m: available for 99 % of populated hexagons and less noisy than per hexagon
+    "anteil_unter18_600m": "Share of residents under 18 within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
+    "anteil_18_29_600m": "Share of residents aged 18-29 within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
+    "anteil_ab65_600m": "Share of residents aged 65+ within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
+    "groesste_halle_600m_m2": "Footprint of the largest warehouse/industrial building within ~600 m (OSM), m2; shows where halls of the requested size exist at all",
 }
 FeatureName = Literal[tuple(FEATURES)]  # the model can only name features from the catalog
 
@@ -49,7 +79,9 @@ DATA_GAPS = [
     "No rent data: rent is not part of the score.",
     "OSM counts (shops, offices, fast food, ...) can be incomplete; they are proxies, not measured footfall.",
     "No travel-time data: autobahn_km is straight-line distance, not driving time.",
-    "Hexagons are not available plots; check real availability with a broker.",
+    "Hexagons are not available plots; check real availability with a broker. Hall sizes describe existing buildings, not free space.",
+    "Population and age data are from Zensus 2022 (as of 15 May 2022); areas built since then are underestimated.",
+    "Missing values (e.g. age data suppressed for privacy, no land value on water/railway land) are filled with the candidates' median.",
 ]
 
 
@@ -154,8 +186,12 @@ def score_areas(args: ScoreAreasArgs) -> dict:
 
     total_weight = sum(c.weight for c in args.criteria)
     sel["score"] = 0.0
+    filled: dict[str, int] = {}
     for c in args.criteria:
         col = sel[c.feature].astype(float)
+        if col.isna().any():  # a NaN would make the whole score NaN and silently drop the hexagon from the ranking
+            filled[c.feature] = int(col.isna().sum())
+            col = col.fillna(col.median() if col.notna().any() else 0.0)
         span = col.max() - col.min()
         norm = (col - col.min()) / span if span > 0 else col * 0.0
         if c.direction == "lower_is_better":
@@ -168,12 +204,14 @@ def score_areas(args: ScoreAreasArgs) -> dict:
         "candidates": int(len(sel)),
         "weights_used": {c.feature: round(c.weight / total_weight, 3) for c in args.criteria},
         "method": "min-max normalisation across all candidates; score = sum(weight * normalised value) * 100",
+        "missing_values_filled_with_median": filled,
         "top": [
             {
                 "h3": row["h3"],
                 "district": row["bezirk"],
                 "score": round(float(row["score"]), 1),
-                "values": {c.feature: round(float(row[c.feature]), 3) for c in args.criteria},
+                "values": {c.feature: (None if pd.isna(row[c.feature]) else round(float(row[c.feature]), 3))
+                           for c in args.criteria},
                 "points_per_criterion": {c.feature: round(float(row[f"_part_{c.feature}"]), 1) for c in args.criteria},
             }
             for _, row in top.iterrows()

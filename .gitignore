@@ -16,3 +16,11 @@ venv/
 .DS_Store
 .vscode/
 .idea/
+
+# OSMnx download cache
+cache/
+# log of the --all run
+geo/run_all.log
+# large raw downloads (VBB GTFS, Zensus grid)
+geo/daten/
+geo/pois_all.log
