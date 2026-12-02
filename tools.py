@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw  # Pillow ships with Streamlit, no extra depend
 from pydantic import BaseModel, Field, ValidationError
 
 import config
+from src.standortfaktoren import check_catalog, factor_summary
 
 # --- Feature catalog: the only columns the model may use. Meaning and units follow geo/standorte.py. ---
 # Kept small on purpose: with ~36 near-duplicate features the model kept picking noisy per-hexagon versions
@@ -50,6 +51,13 @@ FEATURES: dict[str, str] = {
     # Existing warehouse/industrial buildings (OSM footprints; existing buildings, NOT available space)
     "lagerflaeche_m2": "Total footprint of warehouse/industrial buildings in the hexagon (OSM), m2",
     "lagerflaeche_600m_m2": "Total footprint of warehouse/industrial buildings within ~600 m (OSM), m2; size of the logistics/industrial cluster",
+    # Car traffic, bikes, parking and social infrastructure nearby (Geo3)
+    "verkehr_kfz_tag": "Cars per weekday on the busiest counted main road in the hexagon (Verkehrsmengen DTVw 2023, Senate Berlin), vehicles/day; 0 = no counted main road (side streets only). Visibility and drive-by customers",
+    "verkehr_rad_tag": "Bicycles per weekday (12 h) on the busiest counted road in the hexagon (Verkehrsmengen 2023), bikes/day; 0 = no counted road",
+    "parkflaeche_600m_m2": "Total area of public/customer parking lots within ~600 m (OSM), m2; parking for car-based customers",
+    "kitas_600m": "Kindergartens and childcare within ~600 m (OSM), count; family-friendly area, demand for family services",
+    "gesundheit_600m": "Doctors, dentists, pharmacies, clinics and hospitals within ~600 m (OSM), count; medical supply, also a health-sector cluster",
+    "hochschulen_600m": "University and college buildings within ~600 m (OSM), count; research nearby, students",
     "groesste_halle_600m_m2": "Footprint of the largest warehouse/industrial building within ~600 m (OSM), m2; shows where halls of the requested size exist at all",
 }
 
@@ -74,8 +82,12 @@ EXCLUDED_FEATURES: dict[str, str] = {
     "gewerbe_anteil": "OSM land use -> use gewerbe_amtlich_anteil (official)",
     "lagerhallen": "building count -> use lagerflaeche_m2 (footprint)",
     "lagerhallen_600m": "building count -> use lagerflaeche_600m_m2 / groesste_halle_600m_m2",
+    "parkplaetze_600m": "count of parking lots -> use parkflaeche_600m_m2 (area)",
+    "bauland_anteil": "applied automatically: score_areas drops hexagons below MIN_BAULAND_ANTEIL",
 }
 FeatureName = Literal[tuple(FEATURES)]  # the model can only name features from the catalog
+_unknown = check_catalog(set(FEATURES) | set(EXCLUDED_FEATURES))  # src/config.py may name visible or excluded columns
+assert not _unknown, f"src/config.py names unknown features: {_unknown}"
 
 # What the data cannot answer yet; repeated in tool results so the model reports it.
 DATA_GAPS = [
@@ -192,13 +204,18 @@ def get_area_candidates(args: AreaCandidatesArgs) -> dict:
     }
 
 
+MIN_BAULAND_ANTEIL = 0.25  # below this a hexagon is mostly park, palace, cemetery, forest or water
+
+
 def score_areas(args: ScoreAreasArgs) -> dict:
     sel = _select(load_features(), args.districts, args.filters).copy()
     excluded = [{"h3": e.h3, "reason": e.reason} for e in args.exclude if e.h3 in set(sel["h3"])]
     unknown = [e.h3 for e in args.exclude if e.h3 not in set(sel["h3"])]
     if unknown:
         raise ValueError(f"exclude contains ids that are not candidates: {unknown}. Use h3 ids from score_areas.")
-    sel = sel[~sel["h3"].isin({e["h3"] for e in excluded})]
+    # Never recommend places where nothing can be built (e.g. a McDonald's in the Charlottenburg palace garden)
+    not_building_land = int((sel["bauland_anteil"] < MIN_BAULAND_ANTEIL).sum())
+    sel = sel[(sel["bauland_anteil"] >= MIN_BAULAND_ANTEIL) & ~sel["h3"].isin({e["h3"] for e in excluded})]
     if sel.empty:
         return {"candidates": 0, "top": [], "note": "No hexagon passes the filters. Relax a filter and retry."}
 
@@ -223,7 +240,9 @@ def score_areas(args: ScoreAreasArgs) -> dict:
         "weights_used": {c.feature: round(c.weight / total_weight, 3) for c in args.criteria},
         "method": "min-max normalisation across all candidates; score = sum(weight * normalised value) * 100",
         "missing_values_filled_with_median": filled,
+        "excluded_not_building_land": not_building_land,
         "excluded_after_photo_check": excluded,
+        "location_factors": factor_summary([c.feature for c in args.criteria]),
         "top": [
             {
                 "h3": row["h3"],

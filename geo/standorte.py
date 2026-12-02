@@ -424,7 +424,26 @@ def umkreis_features(hexes: gpd.GeoDataFrame) -> None:
 def bodenrichtwerte() -> gpd.GeoDataFrame:
     """Land value zones 01.01.2026 (Gutachterausschuss Berlin, WFS brw2026), EUR/m2, in EPSG:25833."""
     require(BRW_FILE, f"Download {BRW_URL} as geo/daten/bodenrichtwerte/brw2026.geojson")
-    return gpd.read_file(BRW_FILE)[["brw", "nutzung", "geometry"]].to_crs(METRIC_CRS)
+    zones = gpd.read_file(BRW_FILE)[["brw", "nutzung", "geometry"]].to_crs(METRIC_CRS)
+    return flatten_zones(zones)
+
+
+def flatten_zones(zones: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """Remove overlaps: where zones overlap, the smaller (more specific) zone applies.
+
+    The layer has ~200 km2 of overlaps, e.g. a palace garden (special use) or allotments lying on top of a large
+    commercial zone. Without this, such places would count as 100 % commercial land.
+    """
+    zones = zones.assign(_area=zones.area).sort_values("_area").reset_index(drop=True)
+    tree = zones.sindex
+    geoms = []
+    for i, g in enumerate(zones.geometry):
+        smaller = [j for j in tree.query(g, predicate="intersects") if j < i]
+        if smaller:
+            g = g.difference(zones.geometry.iloc[smaller].union_all())
+        geoms.append(g)
+    flat = zones.drop(columns="_area").set_geometry(gpd.GeoSeries(geoms, crs=zones.crs))
+    return flat[~flat.is_empty]
 
 
 def bodenrichtwert_feature(hexes: gpd.GeoDataFrame) -> None:
@@ -440,7 +459,11 @@ def bodenrichtwert_feature(hexes: gpd.GeoDataFrame) -> None:
     # Official predominant use of each land value zone (Gutachterausschuss), as share of the hexagon area.
     # "Gewerb" matches G - Gewerbe, Gewerbliche Baufläche, Gp - Gewerbe produzierend (not GB - Gemeinbedarf).
     hex_area = hex_m.set_index("h3").area
-    for col, pattern in [("gewerbe_amtlich_anteil", "Gewerb"), ("kern_misch_anteil", r"^M[12] ")]:
+    # bauland = land for buildings that a business could use: residential, mixed/core, commercial
+    # (not GB Gemeinbedarf, special use, allotments, cemeteries, sports grounds, forest, farmland, water)
+    bauland = r"^(W|W-EFH|M1|M2|G|Gp|G-GD|G-FZT) "
+    for col, pattern in [("gewerbe_amtlich_anteil", "Gewerb"), ("kern_misch_anteil", r"^M[12] "),
+                         ("bauland_anteil", bauland)]:
         covered = inter[inter["nutzung"].str.contains(pattern, regex=True, na=False)].groupby("h3")["w"].sum()
         hexes[col] = (hexes["h3"].map(covered).fillna(0) / hexes["h3"].map(hex_area)).clip(0, 1).round(3)
     print(f"  gewerbe_amtlich_anteil: {(hexes['gewerbe_amtlich_anteil'] > 0.5).sum()} hexagons > 50 %")
@@ -508,11 +531,82 @@ def process(bezirk: str) -> None:
     save(hexes, bezirk)
 
 
+# Features from the generic POI tables (geo/pois.py). Only amenity=* is used: healthcare=* mostly tags the same
+# practice again and would double count.
+POI_FEATURES = {
+    "kitas_600m": ["amenity=kindergarten", "amenity=childcare"],
+    "gesundheit_600m": ["amenity=doctors", "amenity=dentist", "amenity=pharmacy", "amenity=clinic", "amenity=hospital"],
+    "hochschulen_600m": ["amenity=university", "amenity=college"],
+}
+
+
+@lru_cache(maxsize=1)
+def poi_counts() -> pd.DataFrame:
+    """Per H3 cell and POI_FEATURES group: number of objects, from all districts' pois.csv."""
+    files = sorted(OUT_DIR.glob("*/pois.csv"))
+    require(OUT_DIR / "poi_kategorien.csv", "Run python geo/pois.py --all first")
+    allp = pd.concat(pd.read_csv(f) for f in files)
+    out = pd.DataFrame(index=pd.Index(allp["h3"].unique(), name="h3"))
+    for feat, cats in POI_FEATURES.items():
+        out[feat] = allp[allp["kategorie"].isin(cats)].groupby("h3")["anzahl"].sum()
+    return out.fillna(0)
+
+
+def poi_features(hexes: gpd.GeoDataFrame) -> None:
+    """Kitas, health care and universities within ~600 m (social infrastructure, research nearby)."""
+    counts = poi_counts()
+    for feat in POI_FEATURES:
+        hexes[feat] = disk_sum(counts[feat], hexes["h3"], RADIUS_K)
+
+
+VERKEHR_DIR = DATA_DIR / "verkehr"
+VERKEHR_URL = ("https://gdi.berlin.de/services/wfs/verkehrsmengen_2023?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature"
+               "&TYPENAMES=verkehrsmengen_2023:dtvw2023{mode}&OUTPUTFORMAT=application/json&SRSNAME=EPSG:25833")
+PARKING_FILE = DATA_DIR / "osm" / "parkplaetze_berlin.geojson"
+
+
+def verkehr_features(hexes: gpd.GeoDataFrame) -> None:
+    """Busiest counted road in the hexagon: cars and bicycles per weekday (Verkehrsmengen DTVw 2023, main roads only)."""
+    hex_m = hexes[["h3", "geometry"]].to_crs(METRIC_CRS)
+    for mode, col, out in [("kfz", "dtvw_kfz", "verkehr_kfz_tag"), ("rad", "dtvw_rad", "verkehr_rad_tag")]:
+        f = VERKEHR_DIR / f"dtvw2023{mode}.geojson"
+        require(f, f"Download {VERKEHR_URL.format(mode=mode)} as {f}")
+        roads = gpd.read_file(f)[[col, "geometry"]].to_crs(METRIC_CRS)
+        j = gpd.sjoin(hex_m, roads, predicate="intersects")
+        hexes[out] = hexes["h3"].map(j.groupby("h3")[col].max()).fillna(0).astype(int)  # 0 = no counted main road
+    print(f"  verkehr_kfz_tag: {(hexes['verkehr_kfz_tag'] > 0).mean():.0%} of hexagons touch a counted main road")
+
+
+@lru_cache(maxsize=1)
+def parking_cells() -> pd.DataFrame:
+    """Public/customer parking (OSM amenity=parking, not access=private/no) per H3 cell: count and area in m2."""
+    require(PARKING_FILE, "Download OSM amenity=parking for the Berlin bbox (one Overpass query) into geo/daten/osm/")
+    pk = gpd.read_file(PARKING_FILE)
+    if "access" in pk.columns:
+        pk = pk[~pk["access"].isin(["private", "no"])]
+    pk = pk.to_crs(METRIC_CRS)
+    area = pk.area.where(pk.geom_type != "Point", 0)
+    c = pk.centroid.to_crs("EPSG:4326")
+    df = pd.DataFrame({"h3": [h3.latlng_to_cell(p.y, p.x, H3_RES) for p in c], "area": area.to_numpy()})
+    return df.groupby("h3").agg(anzahl=("area", "size"), flaeche=("area", "sum"))
+
+
+def parking_features(hexes: gpd.GeoDataFrame) -> None:
+    """Public parking lots within ~600 m: number and total area (on-street parking is not in the data)."""
+    pc = parking_cells()
+    hexes["parkplaetze_600m"] = disk_sum(pc["anzahl"], hexes["h3"], RADIUS_K)
+    hexes["parkflaeche_600m_m2"] = disk_sum(pc["flaeche"], hexes["h3"], RADIUS_K)
+
+
 def add_extra_features(hexes: gpd.GeoDataFrame) -> None:
     """Features that need no new OSM download (city-wide counts, catchment, age, land value) plus placeholder scores."""
     count_features(hexes)
     hall_features(hexes)
     oepnv_features(hexes)
+    poi_features(hexes)
+    verkehr_features(hexes)
+    if PARKING_FILE.exists():
+        parking_features(hexes)
     umkreis_features(hexes)
     alter_features(hexes)
     bodenrichtwert_feature(hexes)
