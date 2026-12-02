@@ -24,4 +24,4 @@ Super-VL made no invalid tool calls, chose the right direction every time, and c
 
 Honestly reported: 6 cases and one run per configuration, so differences of a few hundredths are noise. The runs in section 2 were scored against draft weights before the domain expert corrected the test set. The eval measures criteria and weights, not yet the photo check itself.
 
-Proof link: https://github.com/felixvutrinh-creator/Accel-Siteseer/blob/main/eval/summary.md
+Proof link: https://github.com/felixvutrinh-creator/Accel-Siteseer/blob/main/eval/README.md

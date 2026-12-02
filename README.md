@@ -57,7 +57,7 @@ Claude Code was used as a development tool only; no closed model is part of the 
 `eval/testset.json` holds 6 customer requests with criteria, directions and weights set by our domain expert
 (geography). `python eval/run_eval.py` runs them through the real agent and scores: answered, share of valid tool
 calls, overlap with the expected criteria (Jaccard), direction match, weight agreement (1 = identical), median
-latency and cost per request. All runs: [eval/summary.md](eval/summary.md).
+latency and cost per request. Proof page with method and per-case results: [eval/README.md](eval/README.md); all runs: [eval/summary.md](eval/summary.md).
 
 **Model comparison** (prompt v0.3, same 6 cases, 2-district data, no photos):
 
