@@ -14,6 +14,8 @@ PROMPTS_DIR = ROOT_DIR / "prompts"
 EVAL_DIR = ROOT_DIR / "eval"
 # Hexagon features per district, produced by geo/standorte.py (Geo2 branch): geo/output/<district>/features.csv
 GEO_OUTPUT_DIR = ROOT_DIR / "geo" / "output"
+if os.environ.get("SITESEER_GEO_DIR"):  # local testing only: point the app at a data copy (e.g. before a merge)
+    GEO_OUTPUT_DIR = Path(os.environ["SITESEER_GEO_DIR"])
 
 # --- Model endpoint (Nebius Token Factory, OpenAI-compatible) ---
 NEBIUS_BASE_URL = "https://api.tokenfactory.nebius.com/v1/"

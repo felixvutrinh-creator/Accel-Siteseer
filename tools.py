@@ -222,15 +222,26 @@ def _draw_outline(img: Image.Image, bbox: tuple, ring: list[list[float]]) -> Non
     ImageDraw.Draw(img).line(pts + [pts[0]], fill=(255, 0, 0), width=4)
 
 
-def inspect_site_imagery(args: InspectImageryArgs) -> dict:
+def hexagon_outline(h3_id: str) -> tuple[pd.Series, list[list[float]]]:
+    """Feature row and outline ring [[lon, lat], ...] of one hexagon. Used by the photo tool and the app's map."""
     df = load_features()
-    rows = df[df["h3"] == args.h3]
+    rows = df[df["h3"] == h3_id]
     if rows.empty:
-        raise ValueError(f"Unknown hexagon id '{args.h3}'. Use an h3 id from a score_areas result.")
+        raise ValueError(f"Unknown hexagon id '{h3_id}'. Use an h3 id from a score_areas result.")
     row = rows.iloc[0]
-    ring = _hex_outlines(Path(config.GEO_OUTPUT_DIR) / row["_folder"]).get(args.h3)
+    ring = _hex_outlines(Path(config.GEO_OUTPUT_DIR) / row["_folder"]).get(h3_id)
     if ring is None:
-        raise ValueError(f"No outline found for hexagon '{args.h3}'.")
+        raise ValueError(f"No outline found for hexagon '{h3_id}'.")
+    return row, ring
+
+
+def _clean(value) -> float | None:
+    """Rounded float, or None for missing values (NaN is not valid JSON for the model)."""
+    return None if pd.isna(value) else round(float(value), 3)
+
+
+def inspect_site_imagery(args: InspectImageryArgs) -> dict:
+    row, ring = hexagon_outline(args.h3)
 
     lon = sum(p[0] for p in ring[:-1]) / (len(ring) - 1)  # ring is closed: last point repeats the first
     lat = sum(p[1] for p in ring[:-1]) / (len(ring) - 1)
@@ -245,7 +256,7 @@ def inspect_site_imagery(args: InspectImageryArgs) -> dict:
         "image_attached": True,
         "photo": f"{AERIAL_SPAN_M} m x {AERIAL_SPAN_M} m, north up, hexagon outlined in red",
         "source": AERIAL_SOURCE,
-        "feature_values": {f: round(float(row[f]), 3) for f in FEATURES},
+        "feature_values": {f: _clean(row[f]) for f in FEATURES},
         "how_to_use": (
             "Look at the attached photo. Describe only what is visible in and right around the red outline. "
             "Compare it with feature_values and name any mismatch. Present it as your visual reading of a 2024 "

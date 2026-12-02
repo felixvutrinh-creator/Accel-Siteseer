@@ -1,32 +1,72 @@
 """Streamlit UI: query input, map, ranked list, explanation, tool trace, and per-run latency/tokens/cost.
 
-Current state: query input, tool-calling agent, answer, ranked table, inspected aerial photos, tool trace and run
-metrics. Map comes later.
+Current state: query input, tool-calling agent, map of the ranked areas, ranked table, answer, inspected aerial
+photos, tool trace and run metrics.
 """
 
+import folium
 import pandas as pd
 import streamlit as st
+from streamlit_folium import st_folium
 
 import config
 import tools
 from agent import RunResult, run_agent
 
 # TODO: def render_profile(profile: dict) -> None          -- assumptions shown and editable
-# TODO: def render_map(scored_areas: dict) -> None          -- folium map via streamlit-folium
+
+BERLIN_CENTER = (52.515, 13.405)
+# Rank 1 darkest; sequential blues so the order reads at a glance (ranks beyond the list reuse the lightest).
+RANK_COLORS = ["#08306b", "#08519c", "#2171b5", "#4292c6", "#6baed6", "#9ecae1", "#c6dbef"]
 
 
-def render_ranking(trace: list[dict]) -> None:
-    """Top areas from the last successful score_areas call (the model's text is not the source of the numbers)."""
+def last_scoring(trace: list[dict]) -> dict | None:
+    """Result of the last successful score_areas call: the single source for the map and the table."""
     scored = [t["result"] for t in trace if t["tool"] == "score_areas" and t["ok"]]
-    if not scored or not scored[-1].get("top"):
-        return
+    return scored[-1] if scored and scored[-1].get("top") else None
+
+
+def render_map(scoring: dict, inspected: set[str]) -> None:
+    """Folium (Leaflet) map of the ranked hexagons, coloured and numbered by rank."""
+    fmap = folium.Map(location=BERLIN_CENTER, zoom_start=11, tiles="OpenStreetMap", control_scale=True)
+    bounds: list[tuple[float, float]] = []
+    for rank, area in enumerate(scoring["top"], start=1):
+        try:
+            _, ring = tools.hexagon_outline(area["h3"])
+        except (ValueError, tools.DataUnavailable):
+            continue  # outline missing: the table below still lists the area
+        latlon = [(lat, lon) for lon, lat in ring]
+        bounds += latlon
+        color = RANK_COLORS[min(rank, len(RANK_COLORS)) - 1]
+        values = "<br>".join(f"{k}: {v}" for k, v in area["values"].items())
+        photo = "<br>📷 aerial photo inspected" if area["h3"] in inspected else ""
+        tooltip = f"<b>#{rank} · {area['district']}</b><br>score {area['score']}<br>{values}{photo}"
+        folium.Polygon(latlon, color=color, weight=2, fill=True, fill_color=color, fill_opacity=0.55,
+                       tooltip=folium.Tooltip(tooltip, sticky=True)).add_to(fmap)
+        center = (sum(p[0] for p in latlon[:-1]) / (len(latlon) - 1), sum(p[1] for p in latlon[:-1]) / (len(latlon) - 1))
+        folium.Marker(
+            center,
+            tooltip=folium.Tooltip(tooltip, sticky=True),  # hexagons are tiny at city zoom: hover the number too
+            z_index_offset=1000 - rank * 100,  # better ranks stay on top where markers overlap
+            icon=folium.DivIcon(
+                html=f'<div style="font:600 13px sans-serif;color:#fff;background:{color};border:2px solid #fff;'
+                     f'border-radius:50%;width:24px;height:24px;line-height:20px;text-align:center;'
+                     f'transform:translate(-12px,-12px);box-shadow:0 1px 3px rgba(0,0,0,.4)">{rank}</div>'),
+        ).add_to(fmap)
+    if bounds:
+        fmap.fit_bounds(bounds, padding=(30, 30), max_zoom=14)
+    st_folium(fmap, height=480, use_container_width=True, returned_objects=[])  # no reruns on map clicks
+    st.caption("Map: © OpenStreetMap contributors. Hexagons ≈ 0.1 km². Hover for values.")
+
+
+def render_ranking(scoring: dict) -> None:
+    """Top areas as a table, numbered like the map."""
     rows = [
-        {"rank": i, "hexagon": a["h3"], "district": a["district"], "score": a["score"], **a["values"]}
-        for i, a in enumerate(scored[-1]["top"], start=1)
+        {"rank": i, "district": a["district"], "score": a["score"], **a["values"], "hexagon": a["h3"]}
+        for i, a in enumerate(scoring["top"], start=1)
     ]
-    st.subheader("Top areas (from score_areas)")
     st.dataframe(pd.DataFrame(rows), hide_index=True)
-    st.caption("Weights used: " + ", ".join(f"{k} {v}" for k, v in scored[-1]["weights_used"].items()))
+    st.caption("Weights used: " + ", ".join(f"{k} {v}" for k, v in scoring["weights_used"].items()))
 
 
 def render_imagery(images: list[dict]) -> None:
@@ -101,8 +141,13 @@ def main() -> None:
 
     result: RunResult | None = st.session_state.get("result")
     if result:
+        scoring = last_scoring(result.trace)
+        if scoring:
+            st.subheader("Top areas")
+            render_map(scoring, inspected={im["h3"] for im in result.images})
+            render_ranking(scoring)
+        st.subheader("Analysis")
         st.markdown(result.answer)
-        render_ranking(result.trace)
         render_imagery(result.images)
         render_metrics(result)
         render_trace(result.trace)
