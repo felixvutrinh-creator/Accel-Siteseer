@@ -27,6 +27,7 @@ REQUEST_TIMEOUT_S = 90  # per model call
 # Models without an entry show cost "n/a" rather than a guess. Add other models before comparing them in the eval.
 PRICES_PER_M_TOKENS: dict[str, dict[str, float]] = {
     "nvidia/nemotron-3-super-120b-a12b": {"input": 0.30, "cached": 0.06, "output": 0.90},
+    "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B": {"input": 0.06, "cached": 0.012, "output": 0.24},
 }
 
 # Values from secrets.toml.example; treated as "not configured".

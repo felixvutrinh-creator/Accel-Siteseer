@@ -104,6 +104,7 @@ def evaluate_case(case: dict, model_id: str) -> dict:
         "model_calls": result.model_calls,
         "prompt_tokens": result.prompt_tokens,
         "completion_tokens": result.completion_tokens,
+        "cached_tokens": result.cached_tokens,
         "cost_usd": round(result.cost_usd, 6) if result.cost_usd is not None else None,
         "chosen_criteria": json.dumps({f: [act_d[f], round(w, 3)] for f, w in normalise(act_w).items()}),
         "invalid_call_errors": json.dumps(
