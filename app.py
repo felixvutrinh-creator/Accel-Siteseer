@@ -4,6 +4,8 @@ Current state: query input, tool-calling agent, map of the ranked areas, ranked 
 photos, tool trace and run metrics.
 """
 
+import dataclasses
+
 import folium
 import pandas as pd
 import streamlit as st
@@ -17,6 +19,8 @@ from agent import RunResult, run_agent
 
 BERLIN_CENTER = (52.515, 13.405)
 # Rank 1 darkest; sequential blues so the order reads at a glance (ranks beyond the list reuse the lightest).
+# Fields of agent.RunResult this page reads; used to detect results stored by an older app version.
+RUN_FIELDS = [f.name for f in dataclasses.fields(RunResult)]
 RANK_COLORS = ["#08306b", "#08519c", "#2171b5", "#4292c6", "#6baed6", "#9ecae1", "#c6dbef"]
 
 
@@ -160,6 +164,12 @@ def main() -> None:
                 st.error(f"Model call failed: {type(exc).__name__}: {exc}")
 
     result: RunResult | None = st.session_state.get("result")
+    # After a redeploy, Streamlit keeps open sessions alive: a stored result may come from an older app version
+    # whose RunResult lacks newer fields (e.g. `images`). Drop it instead of crashing.
+    if result is not None and not (isinstance(result, RunResult) and all(hasattr(result, f) for f in RUN_FIELDS)):
+        st.session_state.pop("result", None)
+        result = None
+        st.info("The app was updated since your last run. Please run your query again.")
     if result:
         scoring = last_scoring(result.trace)
         if scoring:
