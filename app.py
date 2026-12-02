@@ -300,25 +300,44 @@ def start_run(agent_query: str, original: str) -> None:
 
 
 def render_profile_editor(result: RunResult) -> None:
-    """The profile the model recorded, as a form: assumptions are marked and can be changed, then run again."""
+    """The profile the model recorded, split into what the user said and what the model assumed; editable."""
     profile = last_call_args(result.trace, "record_profile")
     st.markdown("**Your profile**")
     if not profile:
         st.caption("The model did not record a structured profile in this run; see the analysis for its profile.")
         return
     items = {i["field"]: i for i in profile.get("items", []) if isinstance(i, dict) and "field" in i}
+    # A field the model did not record at all counts as assumed (empty), so the user can still fill it in.
+    stated = [f for f in tools.PROFILE_FIELDS if f in items and not items[f].get("assumed")]
+    assumed = [f for f in tools.PROFILE_FIELDS if f not in stated]
     run_no = st.session_state.get("run_no", 0)
-    st.caption("Fields marked *assumption* were not in your request. Change anything and run again; "
-               "your values then count as stated.")
+
     with st.form(f"profile_form_{run_no}", border=False):
         edited = {}
-        cols = st.columns(2)
-        for n, (field, name) in enumerate(tools.PROFILE_FIELDS.items()):
-            item = items.get(field, {})
-            suffix = " · assumption" if item.get("assumed") else ""
-            edited[field] = cols[n % 2].text_input(f"{name}{suffix}", value=item.get("value", ""),
-                                                   key=f"pf_{run_no}_{field}")
-        submitted = st.form_submit_button("Run again with this profile", type="primary")
+
+        st.markdown("**From your request**")
+        if stated:
+            st.caption("Taken from what you wrote.")
+            for field in stated:
+                edited[field] = st.text_input(tools.PROFILE_FIELDS[field], value=items[field]["value"],
+                                              key=f"pf_{run_no}_{field}")
+        else:
+            st.caption("Nothing in your request matched these fields.")
+
+        with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+            st.markdown("**Assumed by the model**")
+            st.badge("please check", color="orange")
+        if assumed:
+            st.caption("You did not mention these, so the model filled them in itself. They shape the ranking: "
+                       "correct anything that is wrong, or clear a field to leave it open.")
+            for field in assumed:
+                edited[field] = st.text_input(tools.PROFILE_FIELDS[field], value=items.get(field, {}).get("value", ""),
+                                              placeholder="not set", key=f"pf_{run_no}_{field}")
+        else:
+            st.caption("None: every field came from your request.")
+
+        submitted = st.form_submit_button("Update the analysis with these values", type="primary")
+        st.caption("After the update, everything in this form counts as stated by you.")
     if submitted:
         lines = "\n".join(f"- {tools.PROFILE_FIELDS[f]}: {v.strip()}" for f, v in edited.items() if v.strip())
         original = st.session_state.get("original_query", "")
