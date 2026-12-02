@@ -16,3 +16,6 @@ venv/
 .DS_Store
 .vscode/
 .idea/
+
+# OSMnx download cache
+cache/
