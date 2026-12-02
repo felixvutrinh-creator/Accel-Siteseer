@@ -87,7 +87,7 @@ EXCLUDED_FEATURES: dict[str, str] = {
 }
 FeatureName = Literal[tuple(FEATURES)]  # the model can only name features from the catalog
 _unknown = check_catalog(set(FEATURES) | set(EXCLUDED_FEATURES))  # src/config.py may name visible or excluded columns
-assert not _unknown, f"src/config.py names unknown features: {_unknown}"
+assert not _unknown, f"src/config.py catalog problems: {_unknown}"
 
 # What the data cannot answer yet; repeated in tool results so the model reports it.
 DATA_GAPS = [

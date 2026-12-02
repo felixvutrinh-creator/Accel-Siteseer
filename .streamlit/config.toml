@@ -1,0 +1,24 @@
+# Visual theme for siteseer (committed; secrets live in secrets.toml, which is gitignored).
+# Dark, minimal: deep slate background, light text, one blue accent, few borders.
+
+[theme]
+base = "dark"
+primaryColor = "#4c9be8"
+backgroundColor = "#0e131a"
+secondaryBackgroundColor = "#18202b"
+textColor = "#e4e8ee"
+linkColor = "#7cbcff"
+borderColor = "#1f2834"
+showWidgetBorder = false
+baseRadius = "0.5rem"
+buttonRadius = "full"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFontWeights = [600, 600, 600, 600, 600, 600]
+metricValueFontWeight = 650
+dataframeHeaderBackgroundColor = "#18202b"
+showSidebarBorder = false
+
+[theme.sidebar]
+backgroundColor = "#121820"
+secondaryBackgroundColor = "#18202b"
