@@ -78,3 +78,9 @@ and have a `*_600m` variant (hexagon + 2 H3 rings). `restaurants` = restaurants 
 Known gaps: many industrial buildings in OSM are tagged only `building=yes` and are missed; footprints are
 ground area, not usable floor space; existing buildings say nothing about vacancy. The land-value zone use is the
 predominant use of the zone, not the legally binding zoning (Bebauungsplan).
+
+| `oepnv_abfahrten_h`, `oepnv_abfahrten_600m_h` | departures per hour, weekday (Wed 2026-12-09) 06-22h, stops with pickup | count/h | VBB GTFS stop_times, export 2026-12-01 |
+| `anteil_unter18_600m`, `anteil_18_29_600m`, `anteil_ab65_600m` | age shares within ~600 m (>= 50 residents) | 0-1 | Zensus 2022 (2022-05-15) |
+
+Age data coverage: per hexagon 51 % (33 % of hexagons have no residents, 9 % fewer than 50, the rest are suppressed
+100 m cells), within 600 m 99 % of populated hexagons. Prefer the `_600m` age shares.

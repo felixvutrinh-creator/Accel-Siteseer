@@ -45,6 +45,8 @@ BRW_URL = ("https://gdi.berlin.de/services/wfs/brw2026?SERVICE=WFS&VERSION=2.0.0
 OSM_POINTS_DIR = DATA_DIR / "osm"  # compact OSM points per district, used for city-wide counts
 RADIUS_K = 2  # H3 rings for "_600m" count features (~600 m around the hexagon centre)
 UMKREIS_K = 3
+GTFS_REF_DATE = "20261209"  # normal Wednesday inside the timetable period (no holiday) for departure counts
+DEP_HOURS = (6, 22)  # departures counted from 06:00 to 21:59 -> per hour = count / 16
 MIN_PERSONS_SHARE = 50  # minimum residents with age data before age shares are published  # H3 rings around a hexagon for catchment features; res 9 centres are ~300 m apart -> ~1 km
 BERLIN_BBOX = (13.0, 52.3, 13.8, 52.7)  # lon/lat, a bit larger than Berlin
 
@@ -236,6 +238,48 @@ def hall_features(hexes: gpd.GeoDataFrame) -> None:
     print(f"  halls: {(hexes['groesste_halle_600m_m2'] >= 2000).sum()} hexagons with a hall >= 2000 m2 within 600 m")
 
 
+@lru_cache(maxsize=1)
+def vbb_departures() -> pd.Series:
+    """Departures per hour (06-22h) per VBB stop on GTFS_REF_DATE, Berlin stops only. Cached as a small CSV."""
+    cache = DATA_DIR / "vbb" / f"abfahrten_{GTFS_REF_DATE}.csv"
+    if cache.exists():
+        return pd.read_csv(cache, dtype={"stop_id": str}).set_index("stop_id")["abfahrten_h"]
+    require(GTFS_ZIP, "Download the VBB GTFS.zip into geo/daten/vbb/")
+    day = int(GTFS_REF_DATE)
+    weekday = pd.Timestamp(GTFS_REF_DATE).day_name().lower()
+    with zipfile.ZipFile(GTFS_ZIP) as z:
+        cal = pd.read_csv(z.open("calendar.txt"))
+        active = set(cal[(cal[weekday] == 1) & (cal["start_date"] <= day) & (cal["end_date"] >= day)]["service_id"])
+        cd = pd.read_csv(z.open("calendar_dates.txt"))
+        cd = cd[cd["date"] == day]
+        active = (active | set(cd[cd["exception_type"] == 1]["service_id"])) - set(cd[cd["exception_type"] == 2]["service_id"])
+        trips = pd.read_csv(z.open("trips.txt"), usecols=["trip_id", "service_id"])
+        active_trips = set(trips[trips["service_id"].isin(active)]["trip_id"])
+        berlin_stops = set(vbb_stops()["stop_id"])
+        parts = []
+        # stop_times.txt is ~390 MB: read in chunks and keep only what we count
+        for ch in pd.read_csv(z.open("stop_times.txt"), usecols=["trip_id", "stop_id", "pickup_type", "departure_time"],
+                              dtype={"stop_id": str, "departure_time": str}, chunksize=2_000_000):
+            ch = ch[ch["trip_id"].isin(active_trips) & ch["stop_id"].isin(berlin_stops) & (ch["pickup_type"].fillna(0) != 1)]
+            hour = ch["departure_time"].str.split(":", n=1).str[0].astype(int)  # times are not zero-padded
+            ch = ch[(hour >= DEP_HOURS[0]) & (hour < DEP_HOURS[1])]
+            parts.append(ch["stop_id"].value_counts())
+    dep = (pd.concat(parts).groupby(level=0).sum() / (DEP_HOURS[1] - DEP_HOURS[0])).round(1).rename("abfahrten_h")
+    dep.rename_axis("stop_id").reset_index().to_csv(cache, index=False)
+    print(f"  departures: {len(active_trips):,} trips on {GTFS_REF_DATE}, {dep.sum():,.0f} departures/h in Berlin")
+    return dep
+
+
+def oepnv_features(hexes: gpd.GeoDataFrame) -> None:
+    """Public transport departures per hour (weekday 06-22h) in the hexagon and within ~600 m."""
+    stops = vbb_stops()[["stop_id", "h3"]]
+    per_cell = stops.assign(d=stops["stop_id"].map(vbb_departures()).fillna(0)).groupby("h3")["d"].sum()
+    hexes["oepnv_abfahrten_h"] = hexes["h3"].map(per_cell).fillna(0).round(1)
+    hexes["oepnv_abfahrten_600m_h"] = [round(float(sum(per_cell.get(c, 0) for c in h3.grid_disk(h, RADIUS_K))), 1)
+                                       for h in hexes["h3"]]
+    print(f"  oepnv_abfahrten_600m_h: median {hexes['oepnv_abfahrten_600m_h'].median():.0f}")
+
+
 def disk_sum(series: pd.Series, cells: pd.Series, k: int) -> list[int]:
     """Sum of a per-cell series over each cell and its k rings."""
     return [int(sum(series.get(c, 0) for c in h3.grid_disk(h, k))) for h in cells]
@@ -351,8 +395,14 @@ def alter_features(hexes: gpd.GeoDataFrame) -> None:
     g = a.groupby("h3")[["Insgesamt_Bevoelkerung", "Unter18", "a18bis29", "a65undaelter"]].sum()
     # shares from very few people are noise (e.g. one student dorm -> 80 % aged 18-29): need >= MIN_PERSONS_SHARE
     total = g["Insgesamt_Bevoelkerung"].where(g["Insgesamt_Bevoelkerung"] >= MIN_PERSONS_SHARE)
-    for col, src in [("anteil_unter18", "Unter18"), ("anteil_18_29", "a18bis29"), ("anteil_ab65", "a65undaelter")]:
+    pairs = [("anteil_unter18", "Unter18"), ("anteil_18_29", "a18bis29"), ("anteil_ab65", "a65undaelter")]
+    for col, src in pairs:
         hexes[col] = hexes["h3"].map((g[src] / total).round(3))  # NaN where no age data was published
+    # Same shares over ~600 m (city-wide): far fewer gaps and less noise than a single hexagon
+    tot600 = pd.Series(disk_sum(g["Insgesamt_Bevoelkerung"], hexes["h3"], RADIUS_K), index=hexes.index)
+    for col, src in pairs:
+        part = pd.Series(disk_sum(g[src], hexes["h3"], RADIUS_K), index=hexes.index)
+        hexes[f"{col}_600m"] = (part / tot600.where(tot600 >= MIN_PERSONS_SHARE)).round(3)
     print(f"  age shares: {hexes['anteil_18_29'].notna().mean():.0%} of hexagons have data")
 
 
@@ -454,6 +504,7 @@ def add_extra_features(hexes: gpd.GeoDataFrame) -> None:
     """Features that need no new OSM download (city-wide counts, catchment, age, land value) plus placeholder scores."""
     count_features(hexes)
     hall_features(hexes)
+    oepnv_features(hexes)
     umkreis_features(hexes)
     alter_features(hexes)
     bodenrichtwert_feature(hexes)

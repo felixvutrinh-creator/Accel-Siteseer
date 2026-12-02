@@ -56,6 +56,13 @@ FEATURES: dict[str, str] = {
     # Building size (OSM footprints of buildings tagged warehouse/industrial; not all halls are tagged, and these are existing buildings, NOT available space)
     "lagerflaeche_m2": "Total footprint of warehouse/industrial buildings in the hexagon (OSM), m2",
     "lagerflaeche_600m_m2": "Total footprint of warehouse/industrial buildings within ~600 m (OSM), m2; size of the logistics/industrial cluster",
+    # Public transport quality (VBB timetable, weekday Wed 9 Dec 2026, 06-22h): better than counting stops
+    "oepnv_abfahrten_h": "Public transport departures per hour in the hexagon (all stops, weekday 06-22h, VBB timetable), count/h",
+    "oepnv_abfahrten_600m_h": "Public transport departures per hour within ~600 m (weekday 06-22h, VBB timetable), count/h; best single measure of transit access and footfall from transit",
+    # Age shares over ~600 m: available for 99 % of populated hexagons and less noisy than per hexagon
+    "anteil_unter18_600m": "Share of residents under 18 within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
+    "anteil_18_29_600m": "Share of residents aged 18-29 within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
+    "anteil_ab65_600m": "Share of residents aged 65+ within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
     "groesste_halle_600m_m2": "Footprint of the largest warehouse/industrial building within ~600 m (OSM), m2; shows where halls of the requested size exist at all",
 }
 FeatureName = Literal[tuple(FEATURES)]  # the model can only name features from the catalog
