@@ -5,12 +5,22 @@ Currently a placeholder page so the app can be deployed right away. No model cal
 
 import streamlit as st
 
+import config
+
 # TODO: def render_query_input() -> str | None
 # TODO: def render_profile(profile: dict) -> None          -- assumptions shown and editable
 # TODO: def render_map(scored_areas: dict) -> None          -- folium map via streamlit-folium
 # TODO: def render_ranking(scored_areas: dict) -> None
 # TODO: def render_trace(trace: list[dict]) -> None         -- tool, arguments, result summary
 # TODO: def render_metrics(result: "RunResult") -> None     -- latency, tokens, cost
+
+
+def render_config_status() -> None:
+    """Show whether the secrets are configured (yes/no only, never the values)."""
+    key_ok = config.get_secret("NEBIUS_API_KEY") is not None
+    model_ok = config.get_secret("NEBIUS_MODEL") is not None
+    mark = lambda ok: "✅" if ok else "❌"  # noqa: E731
+    st.caption(f"Config: {mark(key_ok)} NEBIUS_API_KEY · {mark(model_ok)} NEBIUS_MODEL")
 
 
 def main() -> None:
@@ -23,6 +33,7 @@ def main() -> None:
         disabled=True,
     )
     st.info("Placeholder: the agent is not connected yet.")
+    render_config_status()
 
 
 if __name__ == "__main__":
