@@ -1,0 +1,30 @@
+[
+  {
+    "id": "q01_food_delivery_depot",
+    "query": "Food-delivery depot, about 400 m2, we deliver groceries within 15 minutes to customers in Friedrichshain, Kreuzberg and Neukölln. Must allow 24/7 operation.",
+    "expected_profile": {
+      "industry": "food delivery",
+      "space_m2": 400,
+      "customer_regions": ["Friedrichshain", "Kreuzberg", "Neukölln"],
+      "must_haves": ["24/7 operation"],
+      "delivery_radius_min": 15
+    },
+    "expected_criteria": ["customer_reach", "night_operation_allowed", "rent"],
+    "expected_weights": {"customer_reach": 0.6, "night_operation_allowed": 0.25, "rent": 0.15},
+    "notes": "Placeholder weights, to be set by the domain expert."
+  },
+  {
+    "id": "q02_ecommerce_fulfilment",
+    "query": "E-commerce fulfilment centre, 5000 m2, inbound trucks from the A10 ring, outbound parcels to all of Berlin. Rent should stay low.",
+    "expected_profile": {
+      "industry": "e-commerce fulfilment",
+      "space_m2": 5000,
+      "customer_regions": ["Berlin"],
+      "hubs": ["A10"],
+      "must_haves": []
+    },
+    "expected_criteria": ["motorway_access", "rent", "customer_reach"],
+    "expected_weights": {"motorway_access": 0.4, "rent": 0.35, "customer_reach": 0.25},
+    "notes": "Placeholder weights, to be set by the domain expert."
+  }
+]
