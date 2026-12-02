@@ -58,12 +58,18 @@ def _parse_args(arguments_json: str) -> dict | str:
         return arguments_json
 
 
-def run_agent(user_query: str, model_id: str | None = None) -> RunResult:
-    """Run the tool-calling loop for one request and return the answer, tool trace and run metrics."""
+def run_agent(user_query: str, model_id: str | None = None, client: OpenAI | None = None,
+              vision: bool | None = None) -> RunResult:
+    """Run the tool-calling loop for one request and return the answer, tool trace and run metrics.
+
+    The app always uses the defaults (Nebius client, model from NEBIUS_MODEL). `client` and `vision` exist only so
+    eval/baseline_closed.py can run the identical loop against a closed-model baseline for comparison.
+    """
     model_id = model_id or config.get_model_id()
-    client = get_client()
-    allowed = tools.tool_names(vision=config.supports_vision(model_id))
-    schemas = tools.get_tool_schemas(vision=config.supports_vision(model_id))
+    client = client or get_client()
+    vision = config.supports_vision(model_id) if vision is None else vision
+    allowed = tools.tool_names(vision=vision)
+    schemas = tools.get_tool_schemas(vision=vision)
     messages: list[dict] = [
         {"role": "system", "content": load_system_prompt()},
         {"role": "user", "content": user_query},
