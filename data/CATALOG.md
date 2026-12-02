@@ -45,3 +45,20 @@ for any business the user describes (not only fast food).
 - **Lookup list:** `geo/output/poi_kategorien.csv` lists every `kategorie` with `anzahl_gesamt` across Berlin,
   so the model can map a free-text business ("Friseur") to OSM tags (`shop=hairdresser`) and check it exists.
 - **Known gaps:** OSM completeness varies by area; counts are proxies, not verified business registers.
+
+### Feature descriptions for `tools.py` FEATURES (new columns, 2 Dec 2026)
+Suggested lines for the model-facing catalog (Felix to paste; the "as of" date belongs in the description):
+
+```python
+"einwohner_1km": "Residents within ~1 km of the hexagon centre (hexagon + 3 H3 rings, city-wide), Zensus 2022 (as of 15 May 2022), persons; catchment size",
+"anteil_unter18": "Share of residents under 18 in the hexagon, Zensus 2022 (as of 15 May 2022), 0-1; families with children. Missing where suppressed for privacy",
+"anteil_18_29": "Share of residents aged 18-29, Zensus 2022 (as of 15 May 2022), 0-1; students and young adults. Missing where suppressed",
+"anteil_ab65": "Share of residents aged 65+, Zensus 2022 (as of 15 May 2022), 0-1; seniors. Missing where suppressed",
+"bodenrichtwert": "Area-weighted land value of the hexagon, EUR/m2, Bodenrichtwerte Berlin as of 1 Jan 2026; proxy for cost level of the area (NOT a rent). Missing on water/railway land",
+```
+
+Notes for scoring:
+- `bodenrichtwert` is very skewed (median ~500, max ~13,800 EUR/m2). With min-max normalisation a few city-centre
+  hexagons squash all others to ~0; rank or log normalisation works better for this column.
+- Age shares are missing (NaN) in ~15 % of populated hexagons; treat NaN as "no data", not as 0.
+- Suggested DATA_GAPS line: "Population and age data are from Zensus 2022 (as of 15 May 2022); new-build areas since then are underestimated."

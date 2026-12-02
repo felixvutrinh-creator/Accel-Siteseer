@@ -37,6 +37,11 @@ OUT_DIR = Path(__file__).parent / "output"
 DATA_DIR = Path(__file__).parent / "daten"
 GTFS_ZIP = DATA_DIR / "vbb" / "GTFS.zip"
 ZENSUS_ZIP = DATA_DIR / "zensus" / "Zensus2022_Bevoelkerungszahl.zip"
+ZENSUS_ALTER_ZIP = DATA_DIR / "zensus" / "Alter_in_5_Altersklassen.zip"
+BRW_FILE = DATA_DIR / "bodenrichtwerte" / "brw2026.geojson"
+BRW_URL = ("https://gdi.berlin.de/services/wfs/brw2026?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature"
+           "&TYPENAMES=brw2026:brw2026_vector&OUTPUTFORMAT=application/json&SRSNAME=EPSG:25833")
+UMKREIS_K = 3  # H3 rings around a hexagon for catchment features; res 9 centres are ~300 m apart -> ~1 km
 BERLIN_BBOX = (13.0, 52.3, 13.8, 52.7)  # lon/lat, a bit larger than Berlin
 
 # District name -> OSM relation id of the Bezirk (admin_level 9). Looking up by name is not enough:
@@ -237,6 +242,74 @@ def vbb_feature(hexes: gpd.GeoDataFrame) -> None:
     print(f"  vbb_haltestellen: {hexes['vbb_haltestellen'].sum()}")
 
 
+def zensus_grid(zip_path: Path, member_part: str, columns: list[str], cache_name: str, url: str) -> pd.DataFrame:
+    """Read a Germany-wide Zensus 2022 100 m CSV once, keep Berlin, add the H3 cell, cache the small result."""
+    cache = DATA_DIR / "zensus" / cache_name
+    if cache.exists():
+        return pd.read_csv(cache)
+    require(zip_path, f"Download {url} into geo/daten/zensus/")
+    to_laea = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True)
+    x0, y0 = to_laea.transform(BERLIN_BBOX[0], BERLIN_BBOX[1])
+    x1, y1 = to_laea.transform(BERLIN_BBOX[2], BERLIN_BBOX[3])
+    with zipfile.ZipFile(zip_path) as z:
+        member = next(n for n in z.namelist() if member_part in n and n.endswith(".csv"))
+        with z.open(member) as f:
+            grid = pd.read_csv(f, sep=";", usecols=["x_mp_100m", "y_mp_100m", *columns])
+    grid = grid[grid["x_mp_100m"].between(min(x0, x1), max(x0, x1))
+                & grid["y_mp_100m"].between(min(y0, y1), max(y0, y1))].copy()
+    for c in columns:  # "–" = suppressed for privacy -> missing
+        grid[c] = pd.to_numeric(grid[c], errors="coerce")
+    lon, lat = Transformer.from_crs("EPSG:3035", "EPSG:4326", always_xy=True).transform(
+        grid["x_mp_100m"].to_numpy(), grid["y_mp_100m"].to_numpy())
+    grid["h3"] = [h3.latlng_to_cell(la, lo, H3_RES) for la, lo in zip(lat, lon)]
+    grid[["h3", *columns]].to_csv(cache, index=False)
+    return grid[["h3", *columns]]
+
+
+@lru_cache(maxsize=1)
+def zensus_alter() -> pd.DataFrame:
+    """Zensus 2022 age classes per 100 m cell (Berlin)."""
+    return zensus_grid(ZENSUS_ALTER_ZIP, "100m-Gitter",
+                       ["Insgesamt_Bevoelkerung", "Unter18", "a18bis29", "a30bis49", "a50bis64", "a65undaelter"],
+                       "berlin_alter_100m.csv",
+                       "https://www.destatis.de/static/DE/zensus/gitterdaten/Alter_in_5_Altersklassen.zip")
+
+
+def alter_features(hexes: gpd.GeoDataFrame) -> None:
+    """Shares of under-18, 18-29 and 65+ residents per hexagon (only cells with published age data)."""
+    a = zensus_alter().dropna(subset=["Unter18", "a18bis29", "a65undaelter"])
+    g = a.groupby("h3")[["Insgesamt_Bevoelkerung", "Unter18", "a18bis29", "a65undaelter"]].sum()
+    total = g["Insgesamt_Bevoelkerung"].where(g["Insgesamt_Bevoelkerung"] > 0)
+    for col, src in [("anteil_unter18", "Unter18"), ("anteil_18_29", "a18bis29"), ("anteil_ab65", "a65undaelter")]:
+        hexes[col] = hexes["h3"].map((g[src] / total).round(3))  # NaN where no age data was published
+    print(f"  age shares: {hexes['anteil_18_29'].notna().mean():.0%} of hexagons have data")
+
+
+def umkreis_features(hexes: gpd.GeoDataFrame) -> None:
+    """Residents within ~1 km (the hexagon plus UMKREIS_K rings), city-wide so district borders don't cut it."""
+    pop = zensus_berlin().groupby("h3")["Einwohner"].sum()
+    hexes["einwohner_1km"] = [int(sum(pop.get(c, 0) for c in h3.grid_disk(h, UMKREIS_K))) for h in hexes["h3"]]
+    print(f"  einwohner_1km: median {hexes['einwohner_1km'].median():,.0f}")
+
+
+@lru_cache(maxsize=1)
+def bodenrichtwerte() -> gpd.GeoDataFrame:
+    """Land value zones 01.01.2026 (Gutachterausschuss Berlin, WFS brw2026), EUR/m2, in EPSG:25833."""
+    require(BRW_FILE, f"Download {BRW_URL} as geo/daten/bodenrichtwerte/brw2026.geojson")
+    return gpd.read_file(BRW_FILE)[["brw", "nutzung", "geometry"]].to_crs(METRIC_CRS)
+
+
+def bodenrichtwert_feature(hexes: gpd.GeoDataFrame) -> None:
+    """Area-weighted mean land value (EUR/m2) of the zones overlapping each hexagon."""
+    hex_m = hexes[["h3", "geometry"]].to_crs(METRIC_CRS)
+    inter = gpd.overlay(hex_m, bodenrichtwerte(), how="intersection")
+    inter["w"] = inter.area
+    inter["wv"] = inter["w"] * inter["brw"]
+    g = inter.groupby("h3")[["w", "wv"]].sum()
+    hexes["bodenrichtwert"] = hexes["h3"].map((g["wv"] / g["w"]).round(0))
+    print(f"  bodenrichtwert: median {hexes['bodenrichtwert'].median():,.0f} EUR/m2")
+
+
 @lru_cache(maxsize=1)
 def zensus_berlin() -> pd.DataFrame:
     """Zensus 2022 population per 100 m cell inside the Berlin bbox, with the H3 cell of its centre."""
@@ -294,15 +367,37 @@ def process(bezirk: str) -> None:
     autobahn_distance(hexes)
     vbb_feature(hexes)
     zensus_feature(hexes)
+    hexes["bezirk"] = bezirk
+    add_extra_features(hexes)
+    save(hexes, bezirk)
+
+
+def add_extra_features(hexes: gpd.GeoDataFrame) -> None:
+    """Features that need no OSM download (catchment, age, land value) plus the placeholder scores."""
+    umkreis_features(hexes)
+    alter_features(hexes)
+    bodenrichtwert_feature(hexes)
     for key, prof in PROFILE.items():
         hexes[f"score_{key}"] = placeholder_score(hexes, prof["weights"])
-    hexes["bezirk"] = bezirk
 
+
+def save(hexes: gpd.GeoDataFrame, bezirk: str) -> None:
     out = OUT_DIR / slugify(bezirk)
     out.mkdir(parents=True, exist_ok=True)
+    # keep bezirk and scores at the end so the column order stays readable
+    cols = [c for c in hexes.columns if c not in ("bezirk", "geometry") and not c.startswith("score_")]
+    hexes = hexes[[*cols, *[c for c in hexes.columns if c.startswith("score_")], "bezirk", "geometry"]]
     hexes.to_file(out / "hexagone.geojson", driver="GeoJSON")
     hexes.drop(columns="geometry").to_csv(out / "features.csv", index=False)
     print(f"  -> {out}", flush=True)
+
+
+def enrich(bezirk: str) -> None:
+    """Recompute only the non-OSM features for an already generated district (fast, no Overpass)."""
+    print(f"== {bezirk} (enrich)", flush=True)
+    hexes = gpd.read_file(OUT_DIR / slugify(bezirk) / "hexagone.geojson")
+    add_extra_features(hexes)
+    save(hexes, bezirk)
 
 
 def write_index() -> None:
@@ -318,6 +413,8 @@ def main() -> None:
     parser.add_argument("bezirk", nargs="?", default="Friedrichshain-Kreuzberg")
     parser.add_argument("--all", action="store_true", help="process all 12 districts")
     parser.add_argument("--missing", action="store_true", help="with --all: skip districts already generated")
+    parser.add_argument("--enrich", action="store_true",
+                        help="only recompute catchment/age/land-value features and scores (no OSM download)")
     args = parser.parse_args()
 
     ox.settings.use_cache = True  # cache OSM responses in ./cache
@@ -326,7 +423,7 @@ def main() -> None:
         if args.missing and (OUT_DIR / slugify(b) / "hexagone.geojson").exists():
             continue
         try:
-            process(b)
+            enrich(b) if args.enrich else process(b)
         except Exception as e:  # keep going so one failing district doesn't stop --all
             print(f"  !! {b} failed: {e}", flush=True)
         write_index()
