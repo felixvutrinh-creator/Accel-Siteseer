@@ -22,6 +22,7 @@ import json
 import re
 from functools import lru_cache
 from pathlib import Path
+from unittest.mock import patch
 
 import geopandas as gpd
 import h3
@@ -41,7 +42,10 @@ ZENSUS_ALTER_ZIP = DATA_DIR / "zensus" / "Alter_in_5_Altersklassen.zip"
 BRW_FILE = DATA_DIR / "bodenrichtwerte" / "brw2026.geojson"
 BRW_URL = ("https://gdi.berlin.de/services/wfs/brw2026?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature"
            "&TYPENAMES=brw2026:brw2026_vector&OUTPUTFORMAT=application/json&SRSNAME=EPSG:25833")
-UMKREIS_K = 3  # H3 rings around a hexagon for catchment features; res 9 centres are ~300 m apart -> ~1 km
+OSM_POINTS_DIR = DATA_DIR / "osm"  # compact OSM points per district, used for city-wide counts
+RADIUS_K = 2  # H3 rings for "_600m" count features (~600 m around the hexagon centre)
+UMKREIS_K = 3
+MIN_PERSONS_SHARE = 50  # minimum residents with age data before age shares are published  # H3 rings around a hexagon for catchment features; res 9 centres are ~300 m apart -> ~1 km
 BERLIN_BBOX = (13.0, 52.3, 13.8, 52.7)  # lon/lat, a bit larger than Berlin
 
 # District name -> OSM relation id of the Bezirk (admin_level 9). Looking up by name is not enough:
@@ -64,7 +68,7 @@ BEZIRKE = {
 # Count features: number of OSM objects per hexagon.
 COUNT_TAGS: dict[str, dict] = {
     "konkurrenz_imbiss": {"amenity": "fast_food"},  # direct competitors of a döner shop
-    "restaurants": {"amenity": ["restaurant", "cafe", "bar", "pub"]},
+    "restaurants": {"amenity": ["restaurant", "cafe"]},  # bars/pubs only in nachtleben (no double counting)
     "oepnv_haltestellen": {"public_transport": "platform", "railway": ["station", "halt"]},
     "schulen_unis": {"amenity": ["school", "university", "college"]},
     "einzelhandel": {"shop": True},
@@ -168,14 +172,66 @@ def osm_features(district: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return pois[pois.intersects(poly)]
 
 
-def count_features(hexes: gpd.GeoDataFrame, pois: gpd.GeoDataFrame) -> None:
-    """Number of matching OSM objects per hexagon (polygons counted at their centroid)."""
+def save_osm_points(bezirk: str, pois: gpd.GeoDataFrame) -> None:
+    """Store one row per OSM object (id, H3 cell of its centroid, which count features it feeds)."""
     centroids = pois.geometry.to_crs(METRIC_CRS).centroid.to_crs("EPSG:4326")
-    cells = pd.Series([h3.latlng_to_cell(p.y, p.x, H3_RES) for p in centroids], index=pois.index)
+    pts = pd.DataFrame({"osm_id": [f"{e}/{i}" for e, i in pois.index],
+                        "h3": [h3.latlng_to_cell(p.y, p.x, H3_RES) for p in centroids]})
     for name, tags in COUNT_TAGS.items():
-        counts = cells[matches(pois, tags)].value_counts()
-        hexes[name] = hexes["h3"].map(counts).fillna(0).astype(int)
-        print(f"  {name}: {int(counts.sum())}")
+        pts[name] = matches(pois, tags).to_numpy()
+    pts = pts[pts[list(COUNT_TAGS)].any(axis=1)]
+    OSM_POINTS_DIR.mkdir(parents=True, exist_ok=True)
+    pts.to_csv(OSM_POINTS_DIR / f"{slugify(bezirk)}_punkte.csv", index=False)
+    citywide_counts.cache_clear()
+
+
+def osm_points_from_cache(bezirk: str) -> None:
+    """Rebuild the points file from the OSMnx response cache only (never hits Overpass)."""
+    district = get_district(bezirk)
+    poly = district.geometry.union_all()
+    def offline(*_args, **_kwargs):
+        raise ConnectionError("cache only")
+
+    # Block HTTP (not the URL: it is part of the cache key), so a cache miss fails fast instead of downloading
+    with patch("requests.get", offline), patch("requests.post", offline):
+        for query in (lambda: ox.features_from_polygon(poly, merged_tags()),  # how early runs queried
+                      lambda: osm_features(district)):                        # current bbox query
+            try:
+                pois = query()
+                save_osm_points(bezirk, pois[pois.intersects(poly)])
+                return
+            except Exception:
+                continue
+        raise RuntimeError(f"No cached OSM data for {bezirk}; run without --enrich to download it.")
+
+
+@lru_cache(maxsize=1)
+def citywide_counts() -> pd.DataFrame:
+    """Count features per H3 cell for all of Berlin (objects near district borders counted once, in the right cell)."""
+    files = sorted(OSM_POINTS_DIR.glob("*_punkte.csv"))
+    if len(files) < len(BEZIRKE):
+        print(f"  !! only {len(files)}/{len(BEZIRKE)} districts have OSM points; border counts may be low")
+    pts = pd.concat(pd.read_csv(f) for f in files).drop_duplicates("osm_id")
+    return pts.groupby("h3")[list(COUNT_TAGS)].sum()
+
+
+def disk_sum(series: pd.Series, cells: pd.Series, k: int) -> list[int]:
+    """Sum of a per-cell series over each cell and its k rings."""
+    return [int(sum(series.get(c, 0) for c in h3.grid_disk(h, k))) for h in cells]
+
+
+def count_features(hexes: gpd.GeoDataFrame) -> None:
+    """Per hexagon and within ~600 m: OSM counts (city-wide) and distinct VBB stops."""
+    counts = citywide_counts()
+    for name in COUNT_TAGS:
+        hexes[name] = hexes["h3"].map(counts[name]).fillna(0).astype(int)
+        hexes[f"{name}_600m"] = disk_sum(counts[name], hexes["h3"], RADIUS_K)
+    stations = vbb_stops().groupby("h3")["station"].agg(set)
+    hexes["vbb_haltestellen"] = [len(stations.get(h, ())) for h in hexes["h3"]]
+    hexes["vbb_haltestellen_600m"] = [
+        len(set().union(*(stations.get(c, set()) for c in h3.grid_disk(h, RADIUS_K)))) for h in hexes["h3"]]
+    print(f"  counts (city-wide, own + 600 m): imbiss {hexes['konkurrenz_imbiss'].sum()}, "
+          f"median imbiss_600m {hexes['konkurrenz_imbiss_600m'].median():.0f}")
 
 
 def area_features(hexes: gpd.GeoDataFrame, pois: gpd.GeoDataFrame) -> None:
@@ -235,13 +291,6 @@ def vbb_stops() -> pd.DataFrame:
     return stops
 
 
-def vbb_feature(hexes: gpd.GeoDataFrame) -> None:
-    """Number of distinct VBB stops (stations, not single poles) per hexagon."""
-    counts = vbb_stops().groupby("h3")["station"].nunique()
-    hexes["vbb_haltestellen"] = hexes["h3"].map(counts).fillna(0).astype(int)
-    print(f"  vbb_haltestellen: {hexes['vbb_haltestellen'].sum()}")
-
-
 def zensus_grid(zip_path: Path, member_part: str, columns: list[str], cache_name: str, url: str) -> pd.DataFrame:
     """Read a Germany-wide Zensus 2022 100 m CSV once, keep Berlin, add the H3 cell, cache the small result."""
     cache = DATA_DIR / "zensus" / cache_name
@@ -279,7 +328,8 @@ def alter_features(hexes: gpd.GeoDataFrame) -> None:
     """Shares of under-18, 18-29 and 65+ residents per hexagon (only cells with published age data)."""
     a = zensus_alter().dropna(subset=["Unter18", "a18bis29", "a65undaelter"])
     g = a.groupby("h3")[["Insgesamt_Bevoelkerung", "Unter18", "a18bis29", "a65undaelter"]].sum()
-    total = g["Insgesamt_Bevoelkerung"].where(g["Insgesamt_Bevoelkerung"] > 0)
+    # shares from very few people are noise (e.g. one student dorm -> 80 % aged 18-29): need >= MIN_PERSONS_SHARE
+    total = g["Insgesamt_Bevoelkerung"].where(g["Insgesamt_Bevoelkerung"] >= MIN_PERSONS_SHARE)
     for col, src in [("anteil_unter18", "Unter18"), ("anteil_18_29", "a18bis29"), ("anteil_ab65", "a65undaelter")]:
         hexes[col] = hexes["h3"].map((g[src] / total).round(3))  # NaN where no age data was published
     print(f"  age shares: {hexes['anteil_18_29'].notna().mean():.0%} of hexagons have data")
@@ -362,10 +412,9 @@ def process(bezirk: str) -> None:
     pois = osm_features(district)
     print(f"  {len(pois)} OSM objects", flush=True)
 
-    count_features(hexes, pois)
+    save_osm_points(bezirk, pois)
     area_features(hexes, pois)
     autobahn_distance(hexes)
-    vbb_feature(hexes)
     zensus_feature(hexes)
     hexes["bezirk"] = bezirk
     add_extra_features(hexes)
@@ -373,7 +422,8 @@ def process(bezirk: str) -> None:
 
 
 def add_extra_features(hexes: gpd.GeoDataFrame) -> None:
-    """Features that need no OSM download (catchment, age, land value) plus the placeholder scores."""
+    """Features that need no new OSM download (city-wide counts, catchment, age, land value) plus placeholder scores."""
+    count_features(hexes)
     umkreis_features(hexes)
     alter_features(hexes)
     bodenrichtwert_feature(hexes)
@@ -396,7 +446,7 @@ def enrich(bezirk: str) -> None:
     """Recompute only the non-OSM features for an already generated district (fast, no Overpass)."""
     print(f"== {bezirk} (enrich)", flush=True)
     hexes = gpd.read_file(OUT_DIR / slugify(bezirk) / "hexagone.geojson")
-    add_extra_features(hexes)
+    add_extra_features(hexes)  # needs the OSM points files of all districts (built in main)
     save(hexes, bezirk)
 
 
@@ -419,6 +469,11 @@ def main() -> None:
 
     ox.settings.use_cache = True  # cache OSM responses in ./cache
     ox.settings.requests_timeout = 600
+    if args.enrich:  # city-wide counts need every district's OSM points; rebuild missing ones from the cache
+        for b in BEZIRKE:
+            if not (OSM_POINTS_DIR / f"{slugify(b)}_punkte.csv").exists():
+                print(f"  building OSM points for {b} from cache", flush=True)
+                osm_points_from_cache(b)
     for b in BEZIRKE if args.all else [args.bezirk]:
         if args.missing and (OUT_DIR / slugify(b) / "hexagone.geojson").exists():
             continue
