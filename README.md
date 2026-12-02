@@ -66,7 +66,17 @@ latency and cost per request. All runs: [eval/summary.md](eval/summary.md).
 | Nemotron 3 Super 120B | 89% | 0.78 | 0.94 | 0.79 | 8.2 s | $0.0043 |
 | Nemotron 3 Nano 30B | 90% | 0.64 | 0.92 | 0.68 | 68.0 s | $0.0036 |
 | **Nemotron 3.5 Super VL** | **100%** | 0.62 | **1.00** | 0.74 | 17.9 s | $0.0057 |
-| Closed baseline | *to be run with `eval/baseline_closed.py`* | | | | | |
+
+**Open vs. closed, same conditions** (prompt v0.7, all of Berlin, 25 features, 3 aerial photos per request, same
+6 cases, identical agent loop and tools; the closed model runs only in `eval/baseline_closed.py`):
+
+| Model | Answered | Valid tool calls | Criteria overlap | Direction match | Weight agreement | Median latency | Cost / request |
+|---|---|---|---|---|---|---|---|
+| **Nemotron 3.5 Super VL** (open, Nebius) | 100% | 100% | 0.54 | 1.00 | 0.67 | **17.5 s** | $0.0156 |
+| Claude Sonnet 5.5 (closed baseline) | 100% | 100% | 0.52 | 1.00 | 0.68 | 29.8 s | *pending price* |
+
+On this test set the open model matches the closed baseline on every quality metric (differences are within the noise
+of 6 cases) and answers about 40 % faster, while running on open weights.
 
 **Fewer, better features** (Super VL, prompt v0.5, all of Berlin, domain-expert weights): cutting the model-visible
 features from 36 near-duplicates to 19 reliable ones raised criteria overlap from 0.40 to 0.51, weight agreement from
