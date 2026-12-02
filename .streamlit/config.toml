@@ -1,14 +1,14 @@
 # Visual theme for siteseer (committed; secrets live in secrets.toml, which is gitignored).
-# Palette follows the map: navy/blue for ranks and actions, warm white background, soft grey surfaces.
+# Dark theme: deep slate background, light text, one blue accent that matches the map's rank colours.
 
 [theme]
-base = "light"
-primaryColor = "#1d4e89"
-backgroundColor = "#fbfaf7"
-secondaryBackgroundColor = "#f0f2f5"
-textColor = "#1b2433"
-linkColor = "#1d4e89"
-borderColor = "#e3e6eb"
+base = "dark"
+primaryColor = "#4c9be8"
+backgroundColor = "#0e131a"
+secondaryBackgroundColor = "#18202b"
+textColor = "#e4e8ee"
+linkColor = "#7cbcff"
+borderColor = "#263140"
 showWidgetBorder = true
 baseRadius = "0.75rem"
 buttonRadius = "full"
@@ -16,9 +16,9 @@ font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;70
 headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
 headingFontWeights = [700, 650, 600, 600, 600, 600]
 metricValueFontWeight = 650
-dataframeHeaderBackgroundColor = "#f0f2f5"
+dataframeHeaderBackgroundColor = "#18202b"
 showSidebarBorder = true
 
 [theme.sidebar]
-backgroundColor = "#f4f5f2"
-secondaryBackgroundColor = "#ffffff"
+backgroundColor = "#121820"
+secondaryBackgroundColor = "#18202b"

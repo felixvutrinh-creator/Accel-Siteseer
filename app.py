@@ -22,8 +22,13 @@ from src.standortfaktoren import coverage_table
 BERLIN_CENTER = (52.515, 13.405)
 # Fields of agent.RunResult this page reads; used to detect results stored by an older app version.
 RUN_FIELDS = [f.name for f in dataclasses.fields(RunResult)]
-# Rank 1 darkest; sequential blues so the order reads at a glance (ranks beyond the list reuse the lightest).
-RANK_COLORS = ["#08306b", "#08519c", "#2171b5", "#4292c6", "#6baed6", "#9ecae1", "#c6dbef"]
+# Dark page and map: rank 1 is the brightest blue, lower ranks fade (ranks beyond the list reuse the last one).
+RANK_COLORS = ["#a8d8ff", "#7cbcff", "#559fe8", "#3c84cc", "#2f6aa6", "#285684", "#22476b"]
+RANK_TEXT = "#0e131a"  # dark numbers on the light badges
+REMOVED_COLOR = "#ff6b5e"
+# Darkens the OpenStreetMap tiles inside the map (same data and attribution, no extra tile provider).
+DARK_TILES_CSS = ("<style>.leaflet-tile-pane{filter:invert(100%) hue-rotate(180deg) brightness(92%) contrast(88%) "
+                  "saturate(60%);} .leaflet-container{background:#0e131a;}</style>")
 
 
 def last_scoring(trace: list[dict]) -> dict | None:
@@ -35,6 +40,7 @@ def last_scoring(trace: list[dict]) -> dict | None:
 def render_map(scoring: dict, inspected: set[str]) -> None:
     """Folium (Leaflet) map of the ranked hexagons, coloured and numbered by rank."""
     fmap = folium.Map(location=BERLIN_CENTER, zoom_start=11, tiles="OpenStreetMap", control_scale=True)
+    fmap.get_root().header.add_child(folium.Element(DARK_TILES_CSS))
     bounds: list[tuple[float, float]] = []
     for rank, area in enumerate(scoring["top"], start=1):
         try:
@@ -45,9 +51,9 @@ def render_map(scoring: dict, inspected: set[str]) -> None:
         bounds += latlon
         color = RANK_COLORS[min(rank, len(RANK_COLORS)) - 1]
         values = "<br>".join(f"{k}: {v}" for k, v in area["values"].items())
-        photo = "<br>📷 aerial photo inspected" if area["h3"] in inspected else ""
+        photo = "<br>Aerial photo inspected" if area["h3"] in inspected else ""
         tooltip = f"<b>#{rank} · {area['district']}</b><br>score {area['score']}<br>{values}{photo}"
-        folium.Polygon(latlon, color=color, weight=2, fill=True, fill_color=color, fill_opacity=0.55,
+        folium.Polygon(latlon, color=color, weight=2, fill=True, fill_color=color, fill_opacity=0.45,
                        tooltip=folium.Tooltip(tooltip, sticky=True)).add_to(fmap)
         center = (sum(p[0] for p in latlon[:-1]) / (len(latlon) - 1), sum(p[1] for p in latlon[:-1]) / (len(latlon) - 1))
         folium.Marker(
@@ -55,9 +61,9 @@ def render_map(scoring: dict, inspected: set[str]) -> None:
             tooltip=folium.Tooltip(tooltip, sticky=True),  # hexagons are tiny at city zoom: hover the number too
             z_index_offset=1000 - rank * 100,  # better ranks stay on top where markers overlap
             icon=folium.DivIcon(
-                html=f'<div style="font:600 13px sans-serif;color:#fff;background:{color};border:2px solid #fff;'
+                html=f'<div style="font:700 13px sans-serif;color:{RANK_TEXT};background:{color};border:2px solid #0e131a;'
                      f'border-radius:50%;width:24px;height:24px;line-height:20px;text-align:center;'
-                     f'transform:translate(-12px,-12px);box-shadow:0 1px 3px rgba(0,0,0,.4)">{rank}</div>'),
+                     f'transform:translate(-12px,-12px);box-shadow:0 1px 4px rgba(0,0,0,.6)">{rank}</div>'),
         ).add_to(fmap)
     for ex in scoring.get("excluded_after_photo_check", []):  # ruled out by the model after looking at the photo
         try:
@@ -66,14 +72,14 @@ def render_map(scoring: dict, inspected: set[str]) -> None:
             continue
         latlon = [(lat, lon) for lon, lat in ring]
         bounds += latlon
-        tip = f"<b>✕ Removed after photo check · {row['bezirk']}</b><br>{ex['reason']}"
-        folium.Polygon(latlon, color="#b30000", weight=2, dash_array="6 4", fill=True, fill_color="#888888",
+        tip = f"<b>Removed after photo check · {row['bezirk']}</b><br>{ex['reason']}"
+        folium.Polygon(latlon, color=REMOVED_COLOR, weight=2, dash_array="6 4", fill=True, fill_color="#5a6270",
                        fill_opacity=0.35, tooltip=folium.Tooltip(tip, sticky=True)).add_to(fmap)
         center = (sum(p[0] for p in latlon[:-1]) / (len(latlon) - 1), sum(p[1] for p in latlon[:-1]) / (len(latlon) - 1))
         folium.Marker(center, tooltip=folium.Tooltip(tip, sticky=True), icon=folium.DivIcon(
-            html='<div style="font:700 14px sans-serif;color:#fff;background:#b30000;border:2px solid #fff;'
+            html=f'<div style="font:700 15px sans-serif;color:{RANK_TEXT};background:{REMOVED_COLOR};border:2px solid #0e131a;'
                  'border-radius:50%;width:24px;height:24px;line-height:20px;text-align:center;'
-                 'transform:translate(-12px,-12px);box-shadow:0 1px 3px rgba(0,0,0,.4)">✕</div>')).add_to(fmap)
+                 'transform:translate(-12px,-12px);box-shadow:0 1px 4px rgba(0,0,0,.6)">&times;</div>')).add_to(fmap)
     if bounds:
         fmap.fit_bounds(bounds, padding=(30, 30), max_zoom=14)
     st_folium(fmap, height=560, use_container_width=True, returned_objects=[])  # no reruns on map clicks
@@ -99,11 +105,11 @@ def label(feature: str) -> str:
     return FEATURE_LABELS.get(feature, feature)
 
 
-def fmt(value) -> str:
+def fmt(feature: str, value) -> str:
     """Compact number formatting for cards (shares as %, large counts with separators)."""
     if value is None:
         return "n/a"
-    if isinstance(value, float) and 0 < abs(value) < 1:
+    if "anteil" in feature:  # shares 0-1
         return f"{value:.0%}"
     if isinstance(value, (int, float)) and abs(value) >= 1000:
         return f"{value:,.0f}"
@@ -122,13 +128,13 @@ def render_ranking_cards(scoring: dict, inspected: set[str]) -> None:
                 unsafe_allow_html=True,
             )
             st.progress(min(max(area["score"] / 100, 0.0), 1.0))
-            key_values = [f"{label(k)}: {fmt(v)}" for k, v in list(area["values"].items())[:3]]
-            photo = ["📷 photo checked"] if area["h3"] in inspected else []
+            key_values = [f"{label(k)}: {fmt(k, v)}" for k, v in list(area["values"].items())[:3]]
+            photo = ["aerial photo checked"] if area["h3"] in inspected else []
             st.caption(" · ".join(key_values + photo))
     excluded = scoring.get("excluded_after_photo_check", [])
     if excluded:
         lines = "\n".join(f"- {ex['reason']}" for ex in excluded)
-        st.warning(f"**{len(excluded)} removed after the photo check** (✕ on the map), then re-ranked:\n{lines}")
+        st.warning(f"**{len(excluded)} removed after the photo check** (red × on the map), then re-ranked:\n{lines}")
 
 
 def render_ranking_table(scoring: dict) -> None:
@@ -163,7 +169,7 @@ def render_imagery(images: list[dict], removed: set[str] = frozenset()) -> None:
         return
     cols = st.columns(len(images))
     for col, im in zip(cols, images):
-        mark = " · ✕ removed after photo check" if im["h3"] in removed else ""
+        mark = " · removed after photo check" if im["h3"] in removed else ""
         col.image(im["jpeg"], caption=f"{im['district']} · {im['h3']}{mark}", width="stretch")
     st.caption(
         f"Red outline = hexagon. Photo: {tools.AERIAL_SOURCE}. "
@@ -176,8 +182,9 @@ def render_trace(trace: list[dict]) -> None:
     if not trace:
         st.write("No tools were called.")
     for t in trace:
-        icon = "✅" if t["ok"] else "⚠️"
-        with st.expander(f"{icon} Step {t['step']} · {t['tool']} · {t['duration_s']} s"):
+        icon = ":material/check_circle:" if t["ok"] else ":material/error:"
+        with st.expander(f"Step {t['step']} · {t['tool']} · {t['duration_s']} s" + ("" if t["ok"] else " · error"),
+                         icon=icon):
             st.json({"arguments": t["arguments"], "result": t["result"]}, expanded=False)
 
 
@@ -207,36 +214,36 @@ def render_metrics(result: RunResult) -> None:
 # --- Page layout ---
 
 EXAMPLES = {
-    "🥙 Döner shop": "I want to open my own döner shop. Lots of students and nightlife around, and not too many "
+    "Döner shop": "I want to open my own döner shop. Lots of students and nightlife around, and not too many "
                     "other snack bars nearby.",
-    "📦 Warehouse": "We need a warehouse for our online shop, about 2000 m2, trucks come from the Autobahn, "
+    "Warehouse": "We need a warehouse for our online shop, about 2000 m2, trucks come from the Autobahn, "
                    "we work at night.",
-    "🥐 Bakery": "Small bakery with café seating, I want lots of people walking past in the morning.",
-    "🧸 Daycare": "I want to open a private daycare (Kita) for about 40 children.",
-    "🍔 Drive-thru": "We want to open a fast-food restaurant with a drive-thru, lots of car traffic and parking.",
+    "Bakery": "Small bakery with café seating, I want lots of people walking past in the morning.",
+    "Daycare": "I want to open a private daycare (Kita) for about 40 children.",
+    "Drive-thru": "We want to open a fast-food restaurant with a drive-thru, lots of car traffic and parking.",
 }
 
 CSS = """
 <style>
 [data-testid="stMainBlockContainer"] {max-width: 1320px; padding-top: 4.2rem;}
 .hero-title {font-size: 2.7rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; margin: 0;}
-.hero-title span {color: #1d4e89;}
-.hero-sub {color: #5b6676; font-size: 1.08rem; margin: .35rem 0 .6rem 0; max-width: 46rem;}
+.hero-title span {color: #7cbcff;}
+.hero-sub {color: #9aa5b4; font-size: 1.08rem; margin: .35rem 0 .6rem 0; max-width: 46rem;}
 .area-row {display: flex; align-items: center; gap: .55rem; margin-bottom: .15rem;}
 .rank-badge {display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px;
-             height: 28px; border-radius: 50%; color: #fff; font-weight: 700; font-size: .85rem;}
+             height: 28px; border-radius: 50%; color: #0e131a; font-weight: 700; font-size: .85rem;}
 .area-title {font-weight: 600; font-size: 1rem;}
-.area-score {margin-left: auto; font-weight: 700; font-size: 1.15rem; color: #1d4e89;}
-.muted {color: #6b7480; font-size: .85rem; font-weight: 400;}
+.area-score {margin-left: auto; font-weight: 700; font-size: 1.15rem; color: #7cbcff;}
+.muted {color: #8a95a5; font-size: .85rem; font-weight: 400;}
 .kpi-row {display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; margin-bottom: 1rem;}
-.kpi {background: #fff; border: 1px solid #e3e6eb; border-radius: .75rem; padding: .7rem .9rem;}
-.kpi-label {font-size: .78rem; color: #6b7480; margin-bottom: .2rem;}
+.kpi {background: #141b24; border: 1px solid #263140; border-radius: .75rem; padding: .7rem .9rem;}
+.kpi-label {font-size: .78rem; color: #8a95a5; margin-bottom: .2rem;}
 .kpi-value {font-size: 1.3rem; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere;}
 .st-key-analysis h1 {font-size: 1.35rem;} .st-key-analysis h2 {font-size: 1.2rem;}
 .st-key-analysis h3 {font-size: 1.05rem;} .st-key-analysis h1, .st-key-analysis h2 {margin-top: 1rem;}
 @media (max-width: 900px) {.kpi-row {grid-template-columns: repeat(2, minmax(0, 1fr));}}
 .section-label {font-size: .78rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-                color: #6b7480; margin: 1.4rem 0 .4rem 0;}
+                color: #8a95a5; margin: 1.4rem 0 .4rem 0;}
 </style>
 """
 
@@ -272,7 +279,7 @@ def render_sidebar() -> bool:
         )
         key_ok, model_ok = config_ready()
         st.divider()
-        st.caption(f"{'🟢' if key_ok else '🔴'} API key · {'🟢' if model_ok else '🔴'} model ID")
+        st.caption(f"API key: {'set' if key_ok else 'missing'} · Model ID: {'set' if model_ok else 'missing'}")
     return key_ok and model_ok
 
 
@@ -379,7 +386,7 @@ def render_results(result: RunResult) -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="siteseer · Berlin location finder", page_icon="🗺️", layout="wide")
+    st.set_page_config(page_title="siteseer · Berlin location finder", page_icon=":material/map:", layout="wide")
     ready = render_sidebar()
     render_hero()
     render_query_card(ready)
