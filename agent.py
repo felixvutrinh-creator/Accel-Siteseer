@@ -24,6 +24,7 @@ class RunResult:
     prompt_tokens: int
     completion_tokens: int
     cost_usd: float | None  # None until the model has an entry in config.PRICES_PER_M_TOKENS
+    cached_tokens: int = 0  # part of prompt_tokens served from the provider's prompt cache
     profile: dict = field(default_factory=dict)  # filled once the agent extracts a profile
     trace: list[dict] = field(default_factory=list)  # one entry per tool call, once tools exist
 
@@ -57,11 +58,14 @@ def run_agent(user_query: str, model_id: str | None = None) -> RunResult:
     usage = response.usage
     prompt_tokens = usage.prompt_tokens if usage else 0
     completion_tokens = usage.completion_tokens if usage else 0
+    details = getattr(usage, "prompt_tokens_details", None)
+    cached_tokens = (getattr(details, "cached_tokens", None) or 0) if details else 0
     return RunResult(
         answer=response.choices[0].message.content or "",
         model_id=model_id,
         latency_s=latency_s,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
-        cost_usd=config.compute_cost(model_id, prompt_tokens, completion_tokens),
+        cached_tokens=cached_tokens,
+        cost_usd=config.compute_cost(model_id, prompt_tokens, completion_tokens, cached_tokens),
     )

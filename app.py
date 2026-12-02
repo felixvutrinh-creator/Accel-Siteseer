@@ -30,7 +30,12 @@ def render_metrics(result: RunResult) -> None:
     cols[1].metric("Input tokens", f"{result.prompt_tokens:,}")
     cols[2].metric("Output tokens", f"{result.completion_tokens:,}")
     cols[3].metric("Cost", "n/a" if result.cost_usd is None else f"${result.cost_usd:.4f}")
-    st.caption(f"Model: `{result.model_id}`" + (" · no price entry yet" if result.cost_usd is None else ""))
+    notes = [f"Model: `{result.model_id}`"]
+    if result.cached_tokens:
+        notes.append(f"{result.cached_tokens:,} input tokens from cache")
+    if result.cost_usd is None:
+        notes.append("no price entry yet")
+    st.caption(" · ".join(notes))
 
 
 def main() -> None:

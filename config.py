@@ -21,10 +21,10 @@ MAX_ITERATIONS = 8
 REQUEST_TIMEOUT_S = 90  # per model call
 
 # --- Price table: USD per 1M tokens, keyed by model ID ---
-# TODO: fill with real prices from https://tokenfactory.nebius.com/organization/prices (needs login).
-#       Until a model has an entry, cost is shown as "n/a" rather than guessed.
+# Source: https://tokenfactory.nebius.com/organization/prices (needs login), read 2026-12-02.
+# Models without an entry show cost "n/a" rather than a guess. Add other models before comparing them in the eval.
 PRICES_PER_M_TOKENS: dict[str, dict[str, float]] = {
-    # "model-id": {"input": 0.0, "output": 0.0},
+    "nvidia/nemotron-3-super-120b-a12b": {"input": 0.30, "cached": 0.06, "output": 0.90},
 }
 
 # Values from secrets.toml.example; treated as "not configured".
@@ -54,9 +54,14 @@ def get_model_id() -> str:
     return model_id
 
 
-def compute_cost(model_id: str, prompt_tokens: int, completion_tokens: int) -> float | None:
-    """Cost in USD from the price table, or None if the model has no price entry yet."""
+def compute_cost(model_id: str, prompt_tokens: int, completion_tokens: int, cached_tokens: int = 0) -> float | None:
+    """Cost in USD from the price table, or None if the model has no price entry yet.
+
+    cached_tokens is the part of prompt_tokens served from the provider's prompt cache (billed at the cached rate).
+    """
     prices = PRICES_PER_M_TOKENS.get(model_id)
     if prices is None:
         return None
-    return (prompt_tokens * prices["input"] + completion_tokens * prices["output"]) / 1_000_000
+    uncached = prompt_tokens - cached_tokens
+    cached_rate = prices.get("cached", prices["input"])
+    return (uncached * prices["input"] + cached_tokens * cached_rate + completion_tokens * prices["output"]) / 1_000_000
