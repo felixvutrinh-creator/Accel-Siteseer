@@ -1,30 +1,95 @@
 [
   {
-    "id": "q01_food_delivery_depot",
-    "query": "Food-delivery depot, about 400 m2, we deliver groceries within 15 minutes to customers in Friedrichshain, Kreuzberg and Neukölln. Must allow 24/7 operation.",
+    "id": "q01_doener_shop",
+    "query": "I want to open my own döner shop. Lots of students and nightlife around, and not too many other snack bars nearby.",
     "expected_profile": {
-      "industry": "food delivery",
-      "space_m2": 400,
-      "customer_regions": ["Friedrichshain", "Kreuzberg", "Neukölln"],
-      "must_haves": ["24/7 operation"],
-      "delivery_radius_min": 15
+      "business_type": "döner shop / takeaway food",
+      "target_customers": ["students", "nightlife visitors"],
+      "competitors_to_avoid": ["fast food"]
     },
-    "expected_criteria": ["customer_reach", "night_operation_allowed", "rent"],
-    "expected_weights": {"customer_reach": 0.6, "night_operation_allowed": 0.25, "rent": 0.15},
-    "notes": "Placeholder weights, to be set by the domain expert."
+    "expected_criteria": [
+      {"feature": "schulen_unis", "direction": "higher_is_better", "weight": 0.25},
+      {"feature": "nachtleben", "direction": "higher_is_better", "weight": 0.25},
+      {"feature": "konkurrenz_imbiss", "direction": "lower_is_better", "weight": 0.25},
+      {"feature": "vbb_haltestellen", "direction": "higher_is_better", "weight": 0.25}
+    ],
+    "status": "draft, weights to be checked by the domain expert"
   },
   {
-    "id": "q02_ecommerce_fulfilment",
-    "query": "E-commerce fulfilment centre, 5000 m2, inbound trucks from the A10 ring, outbound parcels to all of Berlin. Rent should stay low.",
+    "id": "q02_online_shop_warehouse",
+    "query": "We need a warehouse for our online shop, about 2000 m2, trucks come from the Autobahn, we work at night.",
     "expected_profile": {
-      "industry": "e-commerce fulfilment",
-      "space_m2": 5000,
-      "customer_regions": ["Berlin"],
-      "hubs": ["A10"],
-      "must_haves": []
+      "business_type": "e-commerce warehouse",
+      "space_m2": 2000,
+      "transport_needs": ["Autobahn access for trucks"],
+      "must_haves": ["night operation"]
     },
-    "expected_criteria": ["motorway_access", "rent", "customer_reach"],
-    "expected_weights": {"motorway_access": 0.4, "rent": 0.35, "customer_reach": 0.25},
-    "notes": "Placeholder weights, to be set by the domain expert."
+    "expected_criteria": [
+      {"feature": "gewerbe_anteil", "direction": "higher_is_better", "weight": 0.35},
+      {"feature": "autobahn_km", "direction": "lower_is_better", "weight": 0.35},
+      {"feature": "wohn_anteil", "direction": "lower_is_better", "weight": 0.2},
+      {"feature": "lagerhallen", "direction": "higher_is_better", "weight": 0.1}
+    ],
+    "status": "draft, weights to be checked by the domain expert"
+  },
+  {
+    "id": "q03_cafe_office_workers",
+    "query": "Small specialty coffee bar, 40 m2, my customers are office workers on their way to work. I don't mind other cafés around.",
+    "expected_profile": {
+      "business_type": "café",
+      "space_m2": 40,
+      "target_customers": ["office workers", "commuters"]
+    },
+    "expected_criteria": [
+      {"feature": "buero_arbeitsplaetze", "direction": "higher_is_better", "weight": 0.5},
+      {"feature": "vbb_haltestellen", "direction": "higher_is_better", "weight": 0.5}
+    ],
+    "status": "draft, weights to be checked by the domain expert"
+  },
+  {
+    "id": "q04_hairdresser_neighbourhood",
+    "query": "I'm a hairdresser and want my own salon in a residential neighbourhood with lots of people living nearby and some shops around.",
+    "expected_profile": {
+      "business_type": "hair salon",
+      "target_customers": ["local residents"]
+    },
+    "expected_criteria": [
+      {"feature": "einwohner", "direction": "higher_is_better", "weight": 0.5},
+      {"feature": "wohn_anteil", "direction": "higher_is_better", "weight": 0.25},
+      {"feature": "einzelhandel", "direction": "higher_is_better", "weight": 0.25}
+    ],
+    "status": "draft, weights to be checked by the domain expert"
+  },
+  {
+    "id": "q05_bike_repair_workshop",
+    "query": "Bike repair workshop with some noise from tools, 150 m2. Customers should reach us by public transport, but I can't be in a purely residential street.",
+    "expected_profile": {
+      "business_type": "repair workshop",
+      "space_m2": 150,
+      "exclusions": ["purely residential area (noise)"]
+    },
+    "expected_criteria": [
+      {"feature": "vbb_haltestellen", "direction": "higher_is_better", "weight": 0.4},
+      {"feature": "gewerbe_anteil", "direction": "higher_is_better", "weight": 0.3},
+      {"feature": "wohn_anteil", "direction": "lower_is_better", "weight": 0.3}
+    ],
+    "status": "draft, weights to be checked by the domain expert"
+  },
+  {
+    "id": "q06_quick_commerce_depot",
+    "query": "Quick-commerce grocery depot, 400 m2. Riders deliver within 10 minutes to as many residents as possible, 24/7.",
+    "expected_profile": {
+      "business_type": "quick-commerce depot",
+      "space_m2": 400,
+      "target_customers": ["residents nearby"],
+      "must_haves": ["24/7 operation"]
+    },
+    "expected_criteria": [
+      {"feature": "einwohner", "direction": "higher_is_better", "weight": 0.6},
+      {"feature": "gewerbe_anteil", "direction": "higher_is_better", "weight": 0.2},
+      {"feature": "wohn_anteil", "direction": "lower_is_better", "weight": 0.2}
+    ],
+    "expected_data_gaps": ["no travel-time data: 10-minute delivery radius cannot be checked yet"],
+    "status": "draft, weights to be checked by the domain expert"
   }
 ]

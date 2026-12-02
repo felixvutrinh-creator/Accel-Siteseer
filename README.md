@@ -1,10 +1,13 @@
 # siteseer
 
-An AI site-selection agent for warehouse and logistics sites in Berlin. A company describes its needs in plain
-language and gets a ranked map of Berlin areas, with a sourced explanation for every score. The analysis is
-tailored: different customers get different criteria, weights and rankings on the same data.
+An AI location finder for anyone who wants to open a site in Berlin, from a döner shop to a warehouse.
+You describe your business and needs in plain language and get a ranked map of Berlin areas, with a sourced
+explanation for every score. The analysis is tailored: different customers get different criteria, weights and
+rankings on the same data.
 
-The agent runs on an open-weight NVIDIA Nemotron model served via Nebius Token Factory.
+The agent runs on an open-weight NVIDIA Nemotron model served via Nebius Token Factory. It plans, calls
+deterministic tools over prepared open data (OpenStreetMap, VBB, Zensus 2022) and explains the result.
+Every number in the answer comes from a tool result; data gaps (e.g. rent) are stated openly.
 
 ## Run locally
 
