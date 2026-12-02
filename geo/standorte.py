@@ -92,22 +92,23 @@ PROFILE = {
     "doener": {
         "label": "Ich bin ein Dönerladenbesitzer",
         "weights": {
-            "vbb_haltestellen": 0.20,  # official VBB stops instead of the OSM count
-            "einwohner": 0.15,
-            "einzelhandel": 0.15,
-            "nachtleben": 0.10,
-            "schulen_unis": 0.10,
-            "buero_arbeitsplaetze": 0.05,
-            "-konkurrenz_imbiss": 0.25,
+            # demand first, then competition relative to demand (never "few competitors" alone)
+            "oepnv_abfahrten_600m_h": 0.25,
+            "einwohner_1km": 0.20,
+            "anteil_18_29_600m": 0.10,
+            "nachtleben_600m": 0.10,
+            "einzelhandel_600m": 0.10,
+            "-imbiss_je_10k_einwohner_1km": 0.25,
         },
     },
     "lager": {
         "label": "Ich brauche eine neue Lagerhalle für mein Unternehmen",
         "weights": {
-            "gewerbe_anteil": 0.40,
-            "-autobahn_km": 0.35,
-            "lagerhallen": 0.10,
+            "gewerbe_amtlich_anteil": 0.35,  # official land-value zone use instead of OSM land use
+            "-autobahn_km": 0.30,
+            "groesste_halle_600m_m2": 0.10,
             "-wohn_anteil": 0.15,  # noise conflicts with residents (24/7 operation, trucks)
+            "-bodenrichtwert": 0.10,
         },
     },
 }
@@ -412,6 +413,12 @@ def umkreis_features(hexes: gpd.GeoDataFrame) -> None:
     hexes["einwohner_1km"] = [int(sum(pop.get(c, 0) for c in h3.grid_disk(h, UMKREIS_K))) for h in hexes["h3"]]
     print(f"  einwohner_1km: median {hexes['einwohner_1km'].median():,.0f}")
 
+    # Competition relative to demand: fast-food outlets per 10,000 residents within ~1 km.
+    # "Few competitors" alone rewards empty areas (no competitors because no customers); this does not.
+    imbiss_1km = disk_sum(citywide_counts()["konkurrenz_imbiss"], hexes["h3"], UMKREIS_K)
+    pop1 = hexes["einwohner_1km"].where(hexes["einwohner_1km"] >= 1000)  # too few residents -> no meaningful ratio
+    hexes["imbiss_je_10k_einwohner_1km"] = (pd.Series(imbiss_1km, index=hexes.index) / pop1 * 10_000).round(1)
+
 
 @lru_cache(maxsize=1)
 def bodenrichtwerte() -> gpd.GeoDataFrame:
@@ -476,6 +483,7 @@ def placeholder_score(hexes: gpd.GeoDataFrame, weights: dict[str, float]) -> pd.
     for feat, w in weights.items():
         invert = feat.startswith("-")
         col = hexes[feat.lstrip("-")].astype(float)
+        col = col.fillna(col.median())  # missing data -> neutral, not "best" or "worst"
         span = col.max() - col.min()
         norm = (col - col.min()) / span if span > 0 else col * 0.0
         raw += w * (1 - norm if invert else norm)

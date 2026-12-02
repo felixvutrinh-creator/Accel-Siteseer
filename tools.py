@@ -38,6 +38,7 @@ FEATURES: dict[str, str] = {
     # Same counts within ~600 m of the hexagon centre (hexagon + 2 H3 rings, city-wide): use these for competition
     # and footfall, because customers and competitors next door matter as much as those in the same hexagon.
     "konkurrenz_imbiss_600m": "Fast-food outlets within ~600 m (OSM), count; direct competitors nearby",
+    "imbiss_je_10k_einwohner_1km": "Fast-food outlets per 10,000 residents within ~1 km (OSM / Zensus 2022), ratio; competition RELATIVE to demand. Prefer this over raw competitor counts: few competitors often just means few customers. Missing where < 1,000 residents",
     "restaurants_600m": "Restaurants and cafés within ~600 m (OSM), count",
     "einzelhandel_600m": "Shops within ~600 m (OSM), count; shopping footfall nearby",
     "nachtleben_600m": "Nightclubs, bars and pubs within ~600 m (OSM), count",

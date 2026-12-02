@@ -4,16 +4,43 @@
     "query": "I want to open my own döner shop. Lots of students and nightlife around, and not too many other snack bars nearby.",
     "expected_profile": {
       "business_type": "döner shop / takeaway food",
-      "target_customers": ["students", "nightlife visitors"],
-      "competitors_to_avoid": ["fast food"]
+      "target_customers": [
+        "students",
+        "nightlife visitors"
+      ],
+      "competitors_to_avoid": [
+        "fast food"
+      ]
     },
     "expected_criteria": [
-      {"feature": "schulen_unis", "direction": "higher_is_better", "weight": 0.25},
-      {"feature": "nachtleben", "direction": "higher_is_better", "weight": 0.25},
-      {"feature": "konkurrenz_imbiss", "direction": "lower_is_better", "weight": 0.25},
-      {"feature": "vbb_haltestellen", "direction": "higher_is_better", "weight": 0.25}
+      {
+        "feature": "anteil_18_29_600m",
+        "direction": "higher_is_better",
+        "weight": 0.2
+      },
+      {
+        "feature": "nachtleben_600m",
+        "direction": "higher_is_better",
+        "weight": 0.2
+      },
+      {
+        "feature": "oepnv_abfahrten_600m_h",
+        "direction": "higher_is_better",
+        "weight": 0.2
+      },
+      {
+        "feature": "einwohner_1km",
+        "direction": "higher_is_better",
+        "weight": 0.15
+      },
+      {
+        "feature": "imbiss_je_10k_einwohner_1km",
+        "direction": "lower_is_better",
+        "weight": 0.25
+      }
     ],
-    "status": "draft, weights to be checked by the domain expert"
+    "status": "revised 2026-12-02 (geo): demand-based and ~600 m features; domain expert to confirm",
+    "notes": "Competition is judged relative to demand (snack bars per 10k residents); 'few snack bars' alone ranks empty areas first."
   },
   {
     "id": "q02_online_shop_warehouse",
@@ -21,16 +48,37 @@
     "expected_profile": {
       "business_type": "e-commerce warehouse",
       "space_m2": 2000,
-      "transport_needs": ["Autobahn access for trucks"],
-      "must_haves": ["night operation"]
+      "transport_needs": [
+        "Autobahn access for trucks"
+      ],
+      "must_haves": [
+        "night operation"
+      ]
     },
     "expected_criteria": [
-      {"feature": "gewerbe_anteil", "direction": "higher_is_better", "weight": 0.35},
-      {"feature": "autobahn_km", "direction": "lower_is_better", "weight": 0.35},
-      {"feature": "wohn_anteil", "direction": "lower_is_better", "weight": 0.2},
-      {"feature": "lagerhallen", "direction": "higher_is_better", "weight": 0.1}
+      {
+        "feature": "gewerbe_amtlich_anteil",
+        "direction": "higher_is_better",
+        "weight": 0.3
+      },
+      {
+        "feature": "autobahn_km",
+        "direction": "lower_is_better",
+        "weight": 0.3
+      },
+      {
+        "feature": "wohn_anteil",
+        "direction": "lower_is_better",
+        "weight": 0.25
+      },
+      {
+        "feature": "groesste_halle_600m_m2",
+        "direction": "higher_is_better",
+        "weight": 0.15
+      }
     ],
-    "status": "draft, weights to be checked by the domain expert"
+    "status": "revised 2026-12-02 (geo): demand-based and ~600 m features; domain expert to confirm",
+    "notes": "Night work -> keep away from homes. Hall size is existing buildings, not free space."
   },
   {
     "id": "q03_cafe_office_workers",
@@ -38,27 +86,54 @@
     "expected_profile": {
       "business_type": "café",
       "space_m2": 40,
-      "target_customers": ["office workers", "commuters"]
+      "target_customers": [
+        "office workers",
+        "commuters"
+      ]
     },
     "expected_criteria": [
-      {"feature": "buero_arbeitsplaetze", "direction": "higher_is_better", "weight": 0.5},
-      {"feature": "vbb_haltestellen", "direction": "higher_is_better", "weight": 0.5}
+      {
+        "feature": "buero_arbeitsplaetze_600m",
+        "direction": "higher_is_better",
+        "weight": 0.5
+      },
+      {
+        "feature": "oepnv_abfahrten_600m_h",
+        "direction": "higher_is_better",
+        "weight": 0.5
+      }
     ],
-    "status": "draft, weights to be checked by the domain expert"
+    "status": "revised 2026-12-02 (geo): demand-based and ~600 m features; domain expert to confirm",
+    "notes": "User does not mind other cafés -> no competition criterion."
   },
   {
     "id": "q04_hairdresser_neighbourhood",
     "query": "I'm a hairdresser and want my own salon in a residential neighbourhood with lots of people living nearby and some shops around.",
     "expected_profile": {
       "business_type": "hair salon",
-      "target_customers": ["local residents"]
+      "target_customers": [
+        "local residents"
+      ]
     },
     "expected_criteria": [
-      {"feature": "einwohner", "direction": "higher_is_better", "weight": 0.5},
-      {"feature": "wohn_anteil", "direction": "higher_is_better", "weight": 0.25},
-      {"feature": "einzelhandel", "direction": "higher_is_better", "weight": 0.25}
+      {
+        "feature": "einwohner_1km",
+        "direction": "higher_is_better",
+        "weight": 0.5
+      },
+      {
+        "feature": "wohn_anteil",
+        "direction": "higher_is_better",
+        "weight": 0.25
+      },
+      {
+        "feature": "einzelhandel_600m",
+        "direction": "higher_is_better",
+        "weight": 0.25
+      }
     ],
-    "status": "draft, weights to be checked by the domain expert"
+    "status": "revised 2026-12-02 (geo): demand-based and ~600 m features; domain expert to confirm",
+    "notes": "Gap: competing salons (shop=hairdresser) exist in pois.csv but are not yet a scoring feature."
   },
   {
     "id": "q05_bike_repair_workshop",
@@ -66,14 +141,29 @@
     "expected_profile": {
       "business_type": "repair workshop",
       "space_m2": 150,
-      "exclusions": ["purely residential area (noise)"]
+      "exclusions": [
+        "purely residential area (noise)"
+      ]
     },
     "expected_criteria": [
-      {"feature": "vbb_haltestellen", "direction": "higher_is_better", "weight": 0.4},
-      {"feature": "gewerbe_anteil", "direction": "higher_is_better", "weight": 0.3},
-      {"feature": "wohn_anteil", "direction": "lower_is_better", "weight": 0.3}
+      {
+        "feature": "oepnv_abfahrten_600m_h",
+        "direction": "higher_is_better",
+        "weight": 0.4
+      },
+      {
+        "feature": "kern_misch_anteil",
+        "direction": "higher_is_better",
+        "weight": 0.3
+      },
+      {
+        "feature": "wohn_anteil",
+        "direction": "lower_is_better",
+        "weight": 0.3
+      }
     ],
-    "status": "draft, weights to be checked by the domain expert"
+    "status": "revised 2026-12-02 (geo): demand-based and ~600 m features; domain expert to confirm",
+    "notes": "Mixed-use zones fit a workshop with some noise; purely residential areas are excluded by the user."
   },
   {
     "id": "q06_quick_commerce_depot",
@@ -81,15 +171,34 @@
     "expected_profile": {
       "business_type": "quick-commerce depot",
       "space_m2": 400,
-      "target_customers": ["residents nearby"],
-      "must_haves": ["24/7 operation"]
+      "target_customers": [
+        "residents nearby"
+      ],
+      "must_haves": [
+        "24/7 operation"
+      ]
     },
     "expected_criteria": [
-      {"feature": "einwohner", "direction": "higher_is_better", "weight": 0.6},
-      {"feature": "gewerbe_anteil", "direction": "higher_is_better", "weight": 0.2},
-      {"feature": "wohn_anteil", "direction": "lower_is_better", "weight": 0.2}
+      {
+        "feature": "einwohner_1km",
+        "direction": "higher_is_better",
+        "weight": 0.6
+      },
+      {
+        "feature": "gewerbe_amtlich_anteil",
+        "direction": "higher_is_better",
+        "weight": 0.2
+      },
+      {
+        "feature": "wohn_anteil",
+        "direction": "lower_is_better",
+        "weight": 0.2
+      }
     ],
-    "expected_data_gaps": ["no travel-time data: 10-minute delivery radius cannot be checked yet"],
-    "status": "draft, weights to be checked by the domain expert"
+    "expected_data_gaps": [
+      "no travel-time data: 10-minute delivery radius cannot be checked yet"
+    ],
+    "status": "revised 2026-12-02 (geo): demand-based and ~600 m features; domain expert to confirm",
+    "notes": "Gap: a 10-minute bike delivery area is ~2-3 km; only a ~1 km catchment exists."
   }
 ]
