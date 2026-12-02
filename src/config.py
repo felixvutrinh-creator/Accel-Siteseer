@@ -11,15 +11,17 @@ Feature names must exist in tools.FEATURES (checked by src/standortfaktoren.py).
 STANDORTFAKTOREN: list[dict] = [
     # --- Harte Standortfaktoren ---
     {"faktor": "Verkehrsanbindung", "art": "hart", "status": "abgedeckt",
-     "features": ["oepnv_abfahrten_600m_h", "oepnv_abfahrten_h", "vbb_haltestellen_600m", "vbb_haltestellen", "autobahn_km"],
-     "hinweis": "ÖPNV-Abfahrten (VBB, Werktag) und Luftlinie zur Autobahn-Anschlussstelle; keine Fahrzeiten."},
+     "features": ["oepnv_abfahrten_600m_h", "oepnv_abfahrten_h", "vbb_haltestellen_600m", "vbb_haltestellen", "autobahn_km",
+                  "verkehr_kfz_tag", "verkehr_rad_tag", "parkplaetze_600m", "parkflaeche_600m_m2"],
+     "hinweis": "ÖPNV-Abfahrten (VBB, Werktag), Luftlinie zur Autobahn, Kfz-/Radverkehr auf Hauptstraßen (2023) und "
+                "Parkplätze (OSM, ohne Straßenrand); keine Fahrzeiten."},
     {"faktor": "Digitale Infrastruktur", "art": "hart", "status": "luecke", "features": [],
      "hinweis": "Breitbandverfügbarkeit (Gigabit-Grundbuch der Bundesnetzagentur) ist nicht eingebunden."},
     {"faktor": "Absatzmarkt", "art": "hart", "status": "abgedeckt",
      "features": ["einwohner_1km", "einwohner", "buero_arbeitsplaetze_600m", "einzelhandel_600m", "nachtleben_600m"],
      "hinweis": "Einwohner (Zensus 2022), Büros, Geschäfte und Nachtleben (OSM) als Nachfrage-Näherung."},
     {"faktor": "Kundennähe", "art": "hart", "status": "abgedeckt",
-     "features": ["einwohner_1km", "oepnv_abfahrten_600m_h", "buero_arbeitsplaetze_600m"],
+     "features": ["einwohner_1km", "oepnv_abfahrten_600m_h", "buero_arbeitsplaetze_600m", "verkehr_kfz_tag"],
      "hinweis": "Kunden im Umkreis von ~1 km und Erreichbarkeit mit dem ÖPNV."},
     {"faktor": "Kaufkraft", "art": "hart", "status": "luecke", "features": [],
      "hinweis": "Kaufkraftdaten sind kommerziell. Soziale Statusindizes werden bewusst nicht als Ranking-Faktor genutzt."},
@@ -36,8 +38,9 @@ STANDORTFAKTOREN: list[dict] = [
      "features": ["groesste_halle_600m_m2", "lagerflaeche_600m_m2", "gewerbe_amtlich_anteil"],
      "hinweis": "Nur bestehende Hallen und Gewerbezonen; freie Flächen und Leerstand sind nicht offen verfügbar."},
     {"faktor": "Bauvorschriften", "art": "hart", "status": "teilweise",
-     "features": ["gewerbe_amtlich_anteil", "kern_misch_anteil", "wohn_anteil"],
-     "hinweis": "Überwiegende Nutzung der Bodenrichtwertzone, nicht der rechtsverbindliche Bebauungsplan."},
+     "features": ["bauland_anteil", "gewerbe_amtlich_anteil", "kern_misch_anteil", "wohn_anteil"],
+     "hinweis": "Überwiegende Nutzung der Bodenrichtwertzone (Bauland, Gewerbe, Kern-/Mischgebiet), nicht der "
+                "rechtsverbindliche Bebauungsplan. Hexagone mit < 25 % Bauland werden nie empfohlen."},
     {"faktor": "Gewerbesteuerhebesatz", "art": "hart", "status": "berlinweit", "features": [],
      "hinweis": "Ein einheitlicher Hebesatz für ganz Berlin."},
     {"faktor": "Grundsteuer", "art": "hart", "status": "berlinweit", "features": [],

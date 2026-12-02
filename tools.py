@@ -60,6 +60,7 @@ FEATURES: dict[str, str] = {
     "anteil_ab65": "Share of residents aged 65+ (Zensus 2022, as of 15 May 2022), 0-1; seniors",
     "bodenrichtwert": "Land value, EUR/m2 (Bodenrichtwerte Berlin, as of 1 Jan 2026); proxy for the cost level of the area, NOT a rent",
     "gewerbe_amtlich_anteil": "Share of the hexagon in land-value zones whose official predominant use is commercial/industrial (Gutachterausschuss Berlin, 1 Jan 2026), 0-1; more reliable than gewerbe_anteil (OSM) for where businesses with noise or trucks fit",
+    "bauland_anteil": "Share of the hexagon that is building land (residential, mixed/core or commercial land-value zones, Gutachterausschuss Berlin 1 Jan 2026), 0-1. Parks, palaces, cemeteries, allotments, forest and water are not building land. score_areas already excludes hexagons below MIN_BAULAND_ANTEIL",
     "kern_misch_anteil": "Share of the hexagon in core/mixed-use zones (M1 Kerngebiet, M2 Mischgebiet; Gutachterausschuss Berlin, 1 Jan 2026), 0-1; where shops, food and services typically sit next to housing",
     # Building size (OSM footprints of buildings tagged warehouse/industrial; not all halls are tagged, and these are existing buildings, NOT available space)
     "lagerflaeche_m2": "Total footprint of warehouse/industrial buildings in the hexagon (OSM), m2",
@@ -72,6 +73,11 @@ FEATURES: dict[str, str] = {
     "anteil_18_29_600m": "Share of residents aged 18-29 within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
     "anteil_ab65_600m": "Share of residents aged 65+ within ~600 m (Zensus 2022, as of 15 May 2022), 0-1",
     # Social infrastructure and research nearby (OSM amenity=*, counted from geo/output/*/pois.csv)
+    # Car traffic, bicycles and parking (drive-ins, car-oriented retail, visibility from the road)
+    "verkehr_kfz_tag": "Cars per weekday on the busiest counted main road in the hexagon (Verkehrsmengen DTVw 2023, Senate Berlin), vehicles/day; 0 = no counted main road (side streets only). Visibility and drive-by customers",
+    "verkehr_rad_tag": "Bicycles per weekday (12 h) on the busiest counted road in the hexagon (Verkehrsmengen 2023), bikes/day; 0 = no counted road",
+    "parkplaetze_600m": "Public/customer parking lots within ~600 m (OSM amenity=parking, private excluded), count; on-street parking not included",
+    "parkflaeche_600m_m2": "Total area of public/customer parking lots within ~600 m (OSM), m2; parking for car-based customers",
     "kitas_600m": "Kindergartens and childcare within ~600 m (OSM), count; family-friendly area, demand for family services",
     "gesundheit_600m": "Doctors, dentists, pharmacies, clinics and hospitals within ~600 m (OSM), count; medical supply, also a health-sector cluster",
     "hochschulen_600m": "University and college buildings within ~600 m (OSM), count; research nearby, students",
@@ -185,8 +191,14 @@ def get_area_candidates(args: AreaCandidatesArgs) -> dict:
     }
 
 
+MIN_BAULAND_ANTEIL = 0.25  # below this a hexagon is mostly park, palace, cemetery, forest or water
+
+
 def score_areas(args: ScoreAreasArgs) -> dict:
     sel = _select(load_features(), args.districts, args.filters).copy()
+    # Never recommend places where nothing can be built (e.g. a McDonald's in the Charlottenburg palace garden)
+    not_building_land = int((sel["bauland_anteil"] < MIN_BAULAND_ANTEIL).sum())
+    sel = sel[sel["bauland_anteil"] >= MIN_BAULAND_ANTEIL]
     if sel.empty:
         return {"candidates": 0, "top": [], "note": "No hexagon passes the filters. Relax a filter and retry."}
 
@@ -211,6 +223,7 @@ def score_areas(args: ScoreAreasArgs) -> dict:
         "weights_used": {c.feature: round(c.weight / total_weight, 3) for c in args.criteria},
         "method": "min-max normalisation across all candidates; score = sum(weight * normalised value) * 100",
         "missing_values_filled_with_median": filled,
+        "excluded_not_building_land": not_building_land,
         "location_factors": factor_summary([c.feature for c in args.criteria]),
         "top": [
             {
