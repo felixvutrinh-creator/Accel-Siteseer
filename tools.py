@@ -51,12 +51,17 @@ class DataUnavailable(Exception):
     """Raised when no processed feature files exist."""
 
 
+def load_features() -> pd.DataFrame:
+    """All district feature files in config.GEO_OUTPUT_DIR combined into one table."""
+    return _load_dir(Path(config.GEO_OUTPUT_DIR))
+
+
 @lru_cache(maxsize=4)
-def load_features(geo_dir: Path = config.GEO_OUTPUT_DIR) -> pd.DataFrame:
-    """All district feature files combined into one table (cached per directory)."""
+def _load_dir(geo_dir: Path) -> pd.DataFrame:
+    """Read and cache the feature files of one directory (the eval can point config.GEO_OUTPUT_DIR elsewhere)."""
     files = sorted(geo_dir.glob("*/features.csv"))
     if not files:
-        raise DataUnavailable(f"No feature data found ({geo_dir.relative_to(config.ROOT_DIR)}/*/features.csv).")
+        raise DataUnavailable(f"No feature data found ({geo_dir.name}/*/features.csv).")
     return pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
 
 
