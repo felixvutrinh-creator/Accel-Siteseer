@@ -14,6 +14,7 @@ from streamlit_folium import st_folium
 import config
 import tools
 from agent import RunResult, run_agent
+from src.standortfaktoren import coverage_table
 
 # TODO: def render_profile(profile: dict) -> None          -- assumptions shown and editable
 
@@ -90,6 +91,20 @@ def render_ranking(scoring: dict) -> None:
     if excluded:
         lines = "\n".join(f"- `{ex['h3']}`: {ex['reason']}" for ex in excluded)
         st.warning(f"**Removed after the aerial-photo check** (✕ on the map), then re-ranked:\n{lines}")
+
+
+def render_location_factors(scoring: dict) -> None:
+    """All location factors from the domain catalog, and which of them this ranking took into account."""
+    table = pd.DataFrame(coverage_table(list(scoring["weights_used"])))
+    used = table["in this ranking"] != ""
+    counts = table["data"].value_counts()
+    with st.expander(f"Location factors: {int(used.sum())} of {len(table)} considered in this ranking"):
+        st.caption(
+            f"{counts.get('covered', 0)} covered by data · {counts.get('proxy only', 0)} only through a proxy · "
+            f"{counts.get('same everywhere in Berlin', 0)} the same everywhere in Berlin (cannot change a ranking) · "
+            f"{counts.get('no open data', 0)} without open data (check yourself)."
+        )
+        st.dataframe(pd.concat([table[used], table[~used]]), hide_index=True)
 
 
 def render_imagery(images: list[dict], removed: set[str] = frozenset()) -> None:
@@ -176,6 +191,7 @@ def main() -> None:
             st.subheader("Top areas")
             render_map(scoring, inspected={im["h3"] for im in result.images})
             render_ranking(scoring)
+            render_location_factors(scoring)
         st.subheader("Analysis")
         st.markdown(result.answer)
         removed = {ex["h3"] for ex in (scoring or {}).get("excluded_after_photo_check", [])}

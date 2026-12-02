@@ -5,7 +5,8 @@ Maintained by the geo/domain side. Every factor gets one of four statuses:
 - "teilweise":   only a proxy exists (listed features), the note says what is missing
 - "berlinweit":  the same everywhere in Berlin, so it cannot change a ranking inside Berlin (mention, don't score)
 - "luecke":      varies within Berlin but there is no open data; report it as a data gap
-Feature names must exist in tools.FEATURES (checked by src/standortfaktoren.py).
+Feature names must exist in tools.FEATURES or tools.EXCLUDED_FEATURES (checked by src/standortfaktoren.py).
+FAKTOR_EN gives every factor an English name and note for the model and the UI (the app's text is English).
 """
 
 STANDORTFAKTOREN: list[dict] = [
@@ -35,7 +36,7 @@ STANDORTFAKTOREN: list[dict] = [
     {"faktor": "Immobilienpreise", "art": "hart", "status": "teilweise", "features": ["bodenrichtwert"],
      "hinweis": "Bodenrichtwerte 01.01.2026 als Kostenniveau; keine Gewerbemieten (nicht offen verfügbar)."},
     {"faktor": "Flächenverfügbarkeit", "art": "hart", "status": "teilweise",
-     "features": ["groesste_halle_600m_m2", "lagerflaeche_600m_m2", "gewerbe_amtlich_anteil"],
+     "features": ["groesste_halle_600m_m2", "lagerflaeche_600m_m2", "lagerflaeche_m2", "gewerbe_amtlich_anteil"],
      "hinweis": "Nur bestehende Hallen und Gewerbezonen; freie Flächen und Leerstand sind nicht offen verfügbar."},
     {"faktor": "Bauvorschriften", "art": "hart", "status": "teilweise",
      "features": ["bauland_anteil", "gewerbe_amtlich_anteil", "kern_misch_anteil", "wohn_anteil"],
@@ -57,6 +58,9 @@ STANDORTFAKTOREN: list[dict] = [
      "hinweis": "Flächendeckend versorgt; sehr hoher Bedarf muss individuell mit dem Versorger geklärt werden."},
     {"faktor": "Entsorgungsmöglichkeiten", "art": "hart", "status": "berlinweit", "features": [],
      "hinweis": "Entsorgung ist berlinweit organisiert; Entfernung zu Recyclinghöfen ist nicht eingebunden."},
+    {"faktor": "Wettbewerb", "art": "hart", "status": "teilweise",
+     "features": ["imbiss_je_10k_einwohner_1km", "restaurants_600m"],
+     "hinweis": "Nur Imbisse im Verhältnis zur Nachfrage und Restaurants/Cafés; Wettbewerber anderer Branchen stehen in pois.csv, sind aber noch kein Merkmal."},
     {"faktor": "Umweltauflagen", "art": "hart", "status": "teilweise", "features": ["wohn_anteil", "kern_misch_anteil"],
      "hinweis": "Nähe zu Wohnen als Näherung für Lärmkonflikte; Lärmkarte und Schutzgebiete sind nicht eingebunden."},
     {"faktor": "Beschaffungsmarkt", "art": "hart", "status": "teilweise", "features": ["autobahn_km", "lagerflaeche_600m_m2"],
@@ -94,3 +98,51 @@ STANDORTFAKTOREN: list[dict] = [
     {"faktor": "medizinische Versorgung", "art": "weich", "status": "abgedeckt", "features": ["gesundheit_600m"],
      "hinweis": "Arztpraxen, Zahnärzte, Apotheken, Kliniken im Umkreis (OSM)."},
 ]
+
+# English name and short note per factor (keyed by the German name above), used by the model and the UI.
+FAKTOR_EN: dict[str, tuple[str, str]] = {
+    "Verkehrsanbindung": ("Transport links", "Transit departures (VBB, weekday), straight-line distance to the Autobahn, car and bike traffic on main roads (2023), public parking (OSM, no on-street); no travel times."),
+    "Digitale Infrastruktur": ("Digital infrastructure", "Broadband availability (Federal Network Agency gigabit register) is not included."),
+    "Absatzmarkt": ("Sales market", "Residents (Zensus 2022), offices, shops and nightlife (OSM) as a demand proxy."),
+    "Kundennähe": ("Proximity to customers", "Customers within ~1 km and access by public transport and car."),
+    "Kaufkraft": ("Purchasing power", "Purchasing-power data is commercial. Social status indices are deliberately not used for ranking."),
+    "Bevölkerungsstruktur": ("Population structure", "Age shares from Zensus 2022 (as of 15 May 2022). Origin and religion are deliberately not used."),
+    "Fachkräfteverfügbarkeit": ("Availability of skilled staff", "Berlin is one labour market; per site what matters is how well staff reach it by public transport."),
+    "Lohnniveau": ("Wage level", "One Berlin labour market; wages differ by sector, not by hexagon."),
+    "Immobilienpreise": ("Property prices", "Land values (1 Jan 2026) as cost level; commercial rents are not openly available."),
+    "Flächenverfügbarkeit": ("Availability of space", "Only existing halls and commercial zones; free space and vacancies are not openly available."),
+    "Bauvorschriften": ("Building regulations", "Predominant use of the land-value zone (building land, commercial, core/mixed), not the binding zoning plan. Hexagons with < 25 % building land are never recommended."),
+    "Gewerbesteuerhebesatz": ("Trade tax rate", "One rate for all of Berlin."),
+    "Grundsteuer": ("Property tax", "One rate for all of Berlin; the amount depends on the plot, not the district."),
+    "Subventionen": ("Subsidies", "Business support mostly applies Berlin-wide; urban development funding areas are not included."),
+    "Förderprogramme": ("Funding programmes", "State and federal programmes apply Berlin-wide; eligibility depends on the company."),
+    "Energiepreise": ("Energy prices", "Depend on the contract, not on the location within Berlin."),
+    "Netzkapazitäten": ("Grid capacity", "Power/gas grid capacity is not open data; ask the grid operator if demand is high."),
+    "Wasserversorgung": ("Water supply", "Supplied everywhere; very high demand must be agreed with the utility."),
+    "Entsorgungsmöglichkeiten": ("Waste disposal", "Organised Berlin-wide; distance to recycling centres is not included."),
+    "Wettbewerb": ("Competition", "Fast-food outlets relative to demand and restaurants/cafés only; competitors in other sectors are in pois.csv but not yet a feature."),
+    "Umweltauflagen": ("Environmental regulations", "Nearby housing as a proxy for noise conflicts; noise map and protected areas are not included."),
+    "Beschaffungsmarkt": ("Procurement market", "Supply routes via the Autobahn and commercial clusters."),
+    "Zulieferernähe": ("Proximity to suppliers", "Only a proxy via commercial/warehouse clusters; specific suppliers are unknown."),
+    "Wirtschaftsklima": ("Business climate", "No open small-area data."),
+    "Behördenfreundlichkeit": ("Business-friendly authorities", "At most describable per district; no open data."),
+    "Genehmigungsgeschwindigkeit": ("Speed of permits", "Processing times of district offices are not open data."),
+    "Branchennetzwerk": ("Industry network", "Clusters of the same sector; any OSM category in pois.csv could be counted but is not a feature yet."),
+    "Nähe zu Forschung und Hochschulen": ("Proximity to research and universities", "University and college buildings within ~600 m (OSM)."),
+    "Standortimage": ("Location image", "Land value as a rough proxy; the 2026 rent-index residential location map is not included."),
+    "Lebensqualität": ("Quality of life", "Services nearby; green space, noise and air quality are not included."),
+    "Freizeitangebot": ("Leisure options", "Food and nightlife; sports and leisure facilities are in pois.csv (leisure=*)."),
+    "Kulturangebot": ("Cultural offer", "Theatres, museums and cinemas are in pois.csv but not yet a feature."),
+    "Erholungsangebot": ("Recreation and green space", "Green-space share (OSM / Berlin environmental atlas) is not included."),
+    "bezahlbarer Wohnraum": ("Affordable housing", "Land value as a proxy; rents (2026 rent index) are not included."),
+    "Bildungsangebot": ("Education", "Schools and universities nearby (OSM)."),
+    "Kinderbetreuung": ("Childcare", "Kindergartens nearby (OSM); free places are unknown."),
+    "medizinische Versorgung": ("Medical care", "Doctors, dentists, pharmacies and clinics nearby (OSM)."),
+}
+
+STATUS_EN: dict[str, str] = {
+    "abgedeckt": "covered",
+    "teilweise": "proxy only",
+    "berlinweit": "same everywhere in Berlin",
+    "luecke": "no open data",
+}
