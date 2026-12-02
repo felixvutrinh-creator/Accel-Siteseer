@@ -21,6 +21,14 @@ NEBIUS_BASE_URL = "https://api.tokenfactory.nebius.com/v1/"
 # --- Agent loop limits ---
 MAX_ITERATIONS = 8
 REQUEST_TIMEOUT_S = 90  # per model call
+MAX_IMAGES_PER_RUN = 3  # aerial photos the agent may inspect per request
+
+# Models that accept image input (capability list, not a model choice: the model ID still comes from NEBIUS_MODEL).
+VISION_MODELS = {"nvidia/Nemotron-3.5-Super-VL"}
+
+
+def supports_vision(model_id: str) -> bool:
+    return model_id in VISION_MODELS
 
 # --- Price table: USD per 1M tokens, keyed by model ID ---
 # Source: https://tokenfactory.nebius.com/organization/prices (needs login), read 2026-12-02.

@@ -1,12 +1,14 @@
 """Streamlit UI: query input, map, ranked list, explanation, tool trace, and per-run latency/tokens/cost.
 
-Current state: query input, tool-calling agent, answer, ranked table, tool trace and run metrics. Map comes later.
+Current state: query input, tool-calling agent, answer, ranked table, inspected aerial photos, tool trace and run
+metrics. Map comes later.
 """
 
 import pandas as pd
 import streamlit as st
 
 import config
+import tools
 from agent import RunResult, run_agent
 
 # TODO: def render_profile(profile: dict) -> None          -- assumptions shown and editable
@@ -25,6 +27,20 @@ def render_ranking(trace: list[dict]) -> None:
     st.subheader("Top areas (from score_areas)")
     st.dataframe(pd.DataFrame(rows), hide_index=True)
     st.caption("Weights used: " + ", ".join(f"{k} {v}" for k, v in scored[-1]["weights_used"].items()))
+
+
+def render_imagery(images: list[dict]) -> None:
+    """The aerial photos the model looked at, so the user can check its visual reading."""
+    if not images:
+        return
+    st.subheader("Aerial photos the model inspected")
+    cols = st.columns(len(images))
+    for col, im in zip(cols, images):
+        col.image(im["jpeg"], caption=f"{im['district']} · {im['h3']}", width="stretch")
+    st.caption(
+        f"Red outline = hexagon. Photo: {tools.AERIAL_SOURCE}. "
+        "Findings in the answer are the model's visual reading, not verified facts."
+    )
 
 
 def render_trace(trace: list[dict]) -> None:
@@ -87,6 +103,7 @@ def main() -> None:
     if result:
         st.markdown(result.answer)
         render_ranking(result.trace)
+        render_imagery(result.images)
         render_metrics(result)
         render_trace(result.trace)
 
